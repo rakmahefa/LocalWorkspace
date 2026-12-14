@@ -32,6 +32,28 @@ def test_http_app_requires_token(cfg):
         assert client.get("/health").status_code == 200
 
 
+def test_mcp_server_info_reports_localworkspace_version(cfg):
+    from localworkspace import __version__
+    from starlette.testclient import TestClient
+
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {},
+            "clientInfo": {"name": "test-client", "version": "0.0.0"},
+        },
+    }
+    headers = {"Authorization": f"Bearer {cfg.token}", "Host": "localhost:8000"}
+    with TestClient(build_http_app(cfg)) as client:
+        response = client.post("/mcp", headers=headers, json=request)
+
+    assert response.status_code == 200
+    assert response.json()["result"]["serverInfo"]["version"] == __version__
+
+
 def test_tool_errors_reach_the_model(cfg):
     import pytest
 

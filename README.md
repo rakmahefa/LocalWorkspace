@@ -228,6 +228,10 @@ les journaux du client. L’endpoint `/health` est ouvert et ne donne pas accès
 transport HTTP est sans état et répond en JSON, sans flux SSE ; le client doit prendre en charge
 MCP Streamable HTTP dans ce mode.
 
+Avec un quick tunnel Cloudflare, évitez d’attendre une commande longue avec `run_command` :
+Cloudflare peut interrompre une requête proxifiée après environ 100 secondes. Lancez plutôt la
+commande avec `start_process`, puis récupérez sa sortie avec `read_process`.
+
 ### Première utilisation par l’assistant
 
 Après la connexion :

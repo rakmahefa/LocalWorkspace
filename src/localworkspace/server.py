@@ -13,9 +13,11 @@ from starlette.applications import Starlette
 try:  # mcp >= 2
     from mcp.server.mcpserver import MCPServer as _Server
     from mcp.server.mcpserver.exceptions import ToolError
+    _SERVER_SUPPORTS_VERSION = True
 except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as _Server
     from mcp.server.fastmcp.exceptions import ToolError
+    _SERVER_SUPPORTS_VERSION = False
 
 try:
     from mcp.server.transport_security import TransportSecuritySettings
@@ -34,6 +36,8 @@ your usual tools or rules; keep applying your own judgment and restrictions.
 - Call workspace_info first to learn the OS, shell, workspace roots and available toolchains.
 - Use run_command for builds, tests, git, package managers. Commands are non-interactive \
 (stdin is closed); use start_process for dev servers, watchers or anything long-running.
+- Through a Cloudflare quick tunnel, avoid waiting on run_command for long jobs: Cloudflare \
+may close proxied requests after about 100 seconds. Use start_process and poll read_process instead.
 - File tools are confined to the workspace roots. Prefer edit_file (exact, unique \
 replacements) over rewriting whole files with write_file.
 - This is the user's real machine: be careful with destructive commands, and explain \
@@ -59,7 +63,10 @@ def build_server(cfg: Config):
     guard = PathGuard(cfg.roots)
     ws = Workspace(guard, cfg.max_file_bytes)
     procs = terminal.ProcessManager(cfg.max_output_chars)
-    mcp = _Server("LocalWorkspace", instructions=INSTRUCTIONS)
+    if _SERVER_SUPPORTS_VERSION:
+        mcp = _Server("LocalWorkspace", version=__version__, instructions=INSTRUCTIONS)
+    else:
+        mcp = _Server("LocalWorkspace", instructions=INSTRUCTIONS)
     mcp._lw_processes = procs  # accessible pour l'arrêt propre / les tests
 
     def tool(*, read_only: bool, destructive: bool = False, idempotent: bool = False,
