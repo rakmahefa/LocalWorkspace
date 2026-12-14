@@ -34,7 +34,7 @@ jobs:
           pacman -S --noconfirm --needed base-devel python python-build python-installer python-hatchling python-wheel rsync
       - name: Build source tarball
         run: |
-          VERSION=$(python -c "import re; print(re.search(r'__version__=\"([^\"]+)\"', open('src/localworkspace/__init__.py').read()).group(1))")
+          VERSION=$(python -c "import re; print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('src/localworkspace/__init__.py').read()).group(1))")
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           STAGE="$(mktemp -d)"
           mkdir "$STAGE/localworkspace-$VERSION"
