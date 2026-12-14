@@ -32,7 +32,7 @@ dev = ["pytest>=8", "httpx>=0.27"]
 localworkspace = "localworkspace.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/your-org/localworkspace"
+Homepage = "https://github.com/rakmahefa/LocalWorkspace"
 
 [tool.hatch.version]
 path = "src/localworkspace/__init__.py"
