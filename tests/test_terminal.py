@@ -1,0 +1,62 @@
+import asyncio
+import sys
+
+from localworkspace import terminal
+
+PY = f'"{sys.executable}"'
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_run_command_success(root):
+    r = run(terminal.run_command("echo hello", str(root), 10, 10_000))
+    assert r.exit_code == 0 and "hello" in r.output and not r.timed_out
+
+
+def test_run_command_failure_merges_stderr(root):
+    r = run(terminal.run_command(f"{PY} -c \"import sys; sys.stderr.write('boom'); sys.exit(3)\"", str(root), 10, 10_000))
+    assert r.exit_code == 3 and "boom" in r.output
+
+
+def test_run_command_uses_cwd(root):
+    (root / "sub").mkdir()
+    r = run(terminal.run_command(f"{PY} -c \"import os; print(os.getcwd())\"", str(root / "sub"), 10, 10_000))
+    assert r.output.strip().endswith("sub")
+
+
+def test_timeout_kills_and_keeps_partial_output(root):
+    cmd = f"{PY} -c \"import time; print('partial', flush=True); time.sleep(30)\""
+    r = run(terminal.run_command(cmd, str(root), 1, 10_000))
+    assert r.timed_out and "partial" in r.output
+    assert r.duration < 10
+
+
+def test_stdin_is_closed(root):
+    r = run(terminal.run_command(f"{PY} -c \"print(repr(input()))\"", str(root), 10, 10_000))
+    assert r.exit_code != 0  # EOFError : pas de blocage
+
+
+def test_output_truncation():
+    out = terminal.truncate("x" * 1000, 100)
+    assert "tronqués" in out and len(out) < 300
+
+
+def test_process_manager_lifecycle(root):
+    async def scenario():
+        pm = terminal.ProcessManager()
+        mp = await pm.start(f"{PY} -u -c \"import sys\nfor l in sys.stdin: print('echo:'+l.strip())\"", str(root))
+        await pm.send_input(mp.id, "ping\n")
+        for _ in range(50):
+            await asyncio.sleep(0.1)
+            out = pm.read(mp.id, everything=True)
+            if "echo:ping" in out:
+                break
+        assert "echo:ping" in out and "running" in out
+        assert "pas de nouvelle sortie" in pm.read(mp.id)  # déjà lu
+        assert mp.id in pm.list()
+        await pm.stop(mp.id)
+        assert "Aucun" in pm.list()
+
+    run(scenario())
