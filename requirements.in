@@ -1,0 +1,6 @@
+# Direct runtime dependencies for LocalWorkspace's isolated Arch environment.
+# Regenerate on Arch with:
+# uv pip compile --generate-hashes --python-version 3.14 --python-platform x86_64-manylinux_2_28 --only-binary :all: --no-annotate --no-header --output-file requirements.lock requirements.in
+mcp==2.3.0
+starlette==1.10.0
+uvicorn==0.54.0

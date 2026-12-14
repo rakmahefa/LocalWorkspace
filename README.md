@@ -57,6 +57,20 @@ python -m pip install .
 Gardez cet environnement virtuel activé dans le terminal où vous lancez `localworkspace`.
 Après l’installation, vous pouvez vous déplacer dans le dossier du projet à exposer :
 
+Sur Arch Linux x86_64 avec Python 3.14, clonez le dépôt et construisez le paquet :
+
+```bash
+git clone https://github.com/rakmahefa/LocalWorkspace.git
+cd LocalWorkspace
+makepkg -si
+```
+
+Le paquet installe la commande `localworkspace` et crée son environnement Python isolé dans le
+cache de l’utilisateur au premier lancement. Cette première exécution télécharge les dépendances
+épinglées et vérifiées depuis PyPI ; les paquets Python du service ne sont donc pas installés
+dans les chemins système gérés par Pacman. Une connexion Internet est nécessaire pour ce premier
+lancement.
+
 ### 2. Choisir les dossiers accessibles
 
 Dans le dossier du projet que vous souhaitez ouvrir à l’assistant :
@@ -286,8 +300,9 @@ python -m pip install -e ".[dev]"
 pytest
 ```
 
-La CI exécute les tests sous Python 3.12 et construit un paquet Arch Linux. Pour récupérer le
-paquet, ouvrez [les exécutions GitHub Actions](https://github.com/rakmahefa/LocalWorkspace/actions/workflows/ci.yml),
+La CI exécute les tests sous Python 3.12, construit le paquet Arch Linux, l’installe avec Pacman
+et vérifie le démarrage de la commande dans un environnement vierge. Pour récupérer le paquet,
+ouvrez [les exécutions GitHub Actions](https://github.com/rakmahefa/LocalWorkspace/actions/workflows/ci.yml),
 choisissez un run réussi, puis téléchargez l’artefact **nightly package**. Cet artefact est
 temporaire et suit les dernières modifications du dépôt.
 

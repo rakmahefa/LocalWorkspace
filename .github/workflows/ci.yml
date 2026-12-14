@@ -31,7 +31,7 @@ jobs:
       - name: Install package and build dependencies
         run: |
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed base-devel python python-mcp python-starlette uvicorn python-build python-installer python-hatchling python-wheel
+          pacman -S --noconfirm --needed base-devel python python-pip python-build python-hatchling python-wheel util-linux ca-certificates
       - name: Validate package version
         run: |
           SOURCE_VERSION=$(python -c "import re; print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('src/localworkspace/__init__.py').read()).group(1))")
@@ -41,10 +41,22 @@ jobs:
         run: |
           BUILDDIR="$PWD/build-arch"
           mkdir -p "$BUILDDIR"
-          cp PKGBUILD "$BUILDDIR/"
+          cp PKGBUILD requirements.lock localworkspace-launcher "$BUILDDIR/"
           useradd -m builder 2>/dev/null || true
           chown -R builder:builder "$BUILDDIR"
           su builder -c "cd '$BUILDDIR' && makepkg --syncdeps --cleanbuild --noconfirm"
+      - name: Install package with Pacman and check isolated CLI
+        run: |
+          PACKAGE=$(find "$PWD/build-arch" -maxdepth 1 -type f -name 'localworkspace-*.pkg.tar.zst' -print -quit)
+          test -n "$PACKAGE"
+          pacman -U --noconfirm "$PACKAGE"
+          TEST_HOME=$(mktemp -d)
+          PACKAGE_VERSION=$(sed -n 's/^pkgver=//p' PKGBUILD)
+          CLI_OUTPUT=$(HOME="$TEST_HOME" XDG_CACHE_HOME="$TEST_HOME/cache" localworkspace --version)
+          test "$CLI_OUTPUT" = "localworkspace $PACKAGE_VERSION"
+          VENV_PYTHON=$(find "$TEST_HOME/cache/localworkspace" -mindepth 3 -maxdepth 3 -path '*/bin/python' -print -quit)
+          test -x "$VENV_PYTHON"
+          "$VENV_PYTHON" -c 'import importlib, pathlib, sys; assert sys.prefix != sys.base_prefix; prefix = pathlib.Path(sys.prefix).resolve(); packages = ("localworkspace", "mcp", "starlette", "uvicorn"); paths = [pathlib.Path(importlib.import_module(name).__file__).resolve() for name in packages]; assert all(path.is_relative_to(prefix) for path in paths), paths; print("isolated imports:", *paths, sep="\n")'
       - name: Upload nightly package
         uses: actions/upload-artifact@v4
         with:

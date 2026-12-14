@@ -1,0 +1,68 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+app_dir=/usr/share/localworkspace
+requirements_lock="$app_dir/requirements.lock"
+app_wheels=("$app_dir"/localworkspace-*-py3-none-any.whl)
+python_bin=/usr/bin/python3
+
+if [[ -n "${XDG_CACHE_HOME:-}" ]]; then
+    if [[ "$XDG_CACHE_HOME" != /* ]]; then
+        printf 'localworkspace: XDG_CACHE_HOME must be an absolute path\n' >&2
+        exit 2
+    fi
+    cache_root="$XDG_CACHE_HOME/localworkspace"
+else
+    if [[ -z "${HOME:-}" ]]; then
+        printf 'localworkspace: set HOME or XDG_CACHE_HOME to create the Python environment\n' >&2
+        exit 2
+    fi
+    cache_root="$HOME/.cache/localworkspace"
+fi
+
+if [[ ! -r "$requirements_lock" || ${#app_wheels[@]} -ne 1 || ! -r "${app_wheels[0]}" ]]; then
+    printf 'localworkspace: package data is missing under %s\n' "$app_dir" >&2
+    exit 1
+fi
+app_wheel=${app_wheels[0]}
+
+lock_hash=$(sha256sum "$requirements_lock" | cut -d ' ' -f 1)
+wheel_hash=$(sha256sum "$app_wheel" | cut -d ' ' -f 1)
+fingerprint=$(printf '%s\n%s\n' "$lock_hash" "$wheel_hash" | sha256sum | cut -d ' ' -f 1)
+venv_dir="$cache_root/env-$fingerprint"
+
+venv_is_ready() {
+    [[ -x "$venv_dir/bin/localworkspace" && -f "$venv_dir/.localworkspace-state" ]] \
+        && [[ "$(<"$venv_dir/.localworkspace-state")" == "$fingerprint" ]]
+}
+
+umask 077
+mkdir -p "$cache_root"
+exec 9>"$cache_root/.bootstrap.lock"
+flock 9
+
+if ! venv_is_ready; then
+    rm -rf -- "$venv_dir"
+    trap 'rm -rf -- "$venv_dir"' EXIT
+
+    "$python_bin" -m venv "$venv_dir" >&2
+    PIP_CONFIG_FILE=/dev/null "$venv_dir/bin/python" -m pip install \
+        --disable-pip-version-check \
+        --no-input \
+        --only-binary=:all: \
+        --require-hashes \
+        --index-url https://pypi.org/simple \
+        --requirement "$requirements_lock" >&2
+    PIP_CONFIG_FILE=/dev/null "$venv_dir/bin/python" -m pip install \
+        --disable-pip-version-check \
+        --no-input \
+        --no-deps \
+        --no-index \
+        "$app_wheel" >&2
+
+    printf '%s\n' "$fingerprint" > "$venv_dir/.localworkspace-state"
+    trap - EXIT
+fi
+
+flock -u 9
+exec "$venv_dir/bin/localworkspace" "$@"
