@@ -28,28 +28,23 @@ jobs:
     container: archlinux:latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install build dependencies
+      - name: Install package and build dependencies
         run: |
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed base-devel python python-build python-installer python-hatchling python-wheel rsync
-      - name: Build source tarball
+          pacman -S --noconfirm --needed base-devel python python-mcp python-starlette uvicorn python-build python-installer python-hatchling python-wheel
+      - name: Validate package version
         run: |
-          VERSION=$(python -c "import re; print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('src/localworkspace/__init__.py').read()).group(1))")
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          STAGE="$(mktemp -d)"
-          mkdir "$STAGE/localworkspace-$VERSION"
-          rsync -a --exclude=.git --exclude=dist --exclude='*.pkg.tar.zst' --exclude='*.tar.gz' --exclude=pkg --exclude=srcdir . "$STAGE/localworkspace-$VERSION/"
-          tar -czf "localworkspace-$VERSION.tar.gz" -C "$STAGE" "localworkspace-$VERSION"
-      - name: Build Arch package
+          SOURCE_VERSION=$(python -c "import re; print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('src/localworkspace/__init__.py').read()).group(1))")
+          PKGBUILD_VERSION=$(sed -n 's/^pkgver=//p' PKGBUILD)
+          test "$SOURCE_VERSION" = "$PKGBUILD_VERSION"
+      - name: Build Arch package from clean PKGBUILD
         run: |
           BUILDDIR="$PWD/build-arch"
           mkdir -p "$BUILDDIR"
           cp PKGBUILD "$BUILDDIR/"
-          cp "localworkspace-$VERSION.tar.gz" "$BUILDDIR/"
-          sed -i "s/^pkgver=.*/pkgver=$VERSION/" "$BUILDDIR/PKGBUILD"
           useradd -m builder 2>/dev/null || true
           chown -R builder:builder "$BUILDDIR"
-          su builder -c "cd '$BUILDDIR' && makepkg -sf --noconfirm --nodeps"
+          su builder -c "cd '$BUILDDIR' && makepkg --syncdeps --cleanbuild --noconfirm"
       - name: Upload nightly package
         uses: actions/upload-artifact@v4
         with:
