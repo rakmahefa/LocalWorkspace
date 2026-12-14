@@ -1,254 +1,296 @@
 # LocalWorkspace
 
-**Un second environnement de travail pour vos assistants IA : votre propre machine.**
+**Le terminal et les fichiers de votre machine, accessibles à un assistant IA via MCP.**
 
-LocalWorkspace est un outil open source, écrit en Python et basé sur le protocole
-[MCP](https://modelcontextprotocol.io). C'est un petit programme local (un *daemon*) qui expose
-le **terminal** et le **workspace** de l'utilisateur aux assistants IA, au lieu de les laisser
-travailler uniquement dans un environnement distant.
+[![CI](https://github.com/rakmahefa/LocalWorkspace/actions/workflows/ci.yml/badge.svg)](https://github.com/rakmahefa/LocalWorkspace/actions/workflows/ci.yml)
 
-```
- ┌──────────────────┐    MCP (HTTP ou stdio)    ┌──────────────────────────┐
- │ Assistant IA     │ ────────────────────────▶ │  LocalWorkspace (daemon) │
- │ (ChatGPT, Z.ai,  │   jeton d'accès           │  ├─ terminal / processus │
- │  tout client MCP)│ ◀──────────────────────── │  ├─ fichiers du workspace│
- └──────────────────┘                           │  └─ journal d'audit      │
-   garde ses propres outils,                    └──────────────────────────┘
-   capacités et règles de sécurité                 votre machine, vos projets
+LocalWorkspace est un petit service local écrit en Python. Il permet à un client compatible
+avec [MCP](https://modelcontextprotocol.io) de travailler dans les dossiers que vous choisissez,
+sur votre propre machine.
+
+```text
+Client MCP / assistant IA  ── stdio ou HTTP ──▶  LocalWorkspace
+                                                  ├─ fichiers des workspaces déclarés
+                                                  ├─ commandes et processus
+                                                  └─ journal des appels aux outils
 ```
 
-## Principe
+Le client MCP fournit l’interface et ses propres règles. LocalWorkspace lui donne accès à un
+environnement de travail local. **Ce service n’est ni un bac à sable pour les commandes, ni un
+remplacement des règles de sécurité du client.**
 
-Les assistants IA ont déjà leurs outils, leurs capacités et leurs mécanismes de sécurité.
-LocalWorkspace **ne cherche pas à les reproduire** : il leur fournit simplement un *second*
-environnement de travail, directement relié à votre machine.
+## Choisir son parcours
 
-L'IA utilise son propre savoir-faire dans votre terminal local : elle accède à vos projets,
-modifie les fichiers, compile et teste vos logiciels, tout en conservant ses règles et ses
-restrictions. LocalWorkspace est **indépendant des fournisseurs d'IA** : il fonctionne avec
-ChatGPT, Z.ai et tout autre client compatible MCP.
+| Votre situation | Parcours conseillé |
+|---|---|
+| Le client MCP tourne sur le même ordinateur | [Connexion locale en stdio](#client-sur-la-même-machine-stdio) |
+| L’assistant est hébergé sur le web ou dans le cloud | [Exposition par tunnel HTTPS](#assistant-hébergé-sur-le-web-http) |
+| Vous voulez seulement parcourir des fichiers | [Démarrage en lecture seule](#3-démarrage-rapide) |
 
 ---
 
-## Pour les agents IA web : se connecter et utiliser
+## Guide utilisateur : installer et exposer un workspace
 
-Cette section s'adresse à un assistant IA (ChatGPT, Z.ai, tout client MCP) qui doit se
-connecter à un LocalWorkspace exposé par un utilisateur et l'utiliser.
+### 1. Installer LocalWorkspace
 
-### Se connecter
+Prérequis : Python 3.10 ou plus récent. Depuis un terminal, clonez le dépôt et installez le
+programme dans un environnement virtuel :
 
-Trois modes de connexion sont possibles. Le jeton d'accès est obligatoire sur chaque requête.
+```bash
+git clone https://github.com/rakmahefa/LocalWorkspace.git
+cd LocalWorkspace
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+```
 
-**1. Client qui lance lui-même le serveur (stdio)** — le client démarre le démon :
+Sous Windows PowerShell :
+
+```powershell
+git clone https://github.com/rakmahefa/LocalWorkspace.git
+cd LocalWorkspace
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install .
+```
+
+Gardez cet environnement virtuel activé dans le terminal où vous lancez `localworkspace`.
+Après l’installation, vous pouvez vous déplacer dans le dossier du projet à exposer :
+
+### 2. Choisir les dossiers accessibles
+
+Dans le dossier du projet que vous souhaitez ouvrir à l’assistant :
+
+```bash
+cd ~/mes-projets/mon-app
+localworkspace init
+```
+
+La commande crée `~/.localworkspace/config.json`, génère un jeton et choisit le dossier courant
+comme workspace. Pour sélectionner plusieurs dossiers dès l’initialisation :
+
+```bash
+localworkspace init -r ~/projets/app -r ~/projets/lib
+```
+
+Sans initialisation préalable, `localworkspace serve` crée automatiquement la configuration
+avec le dossier courant comme workspace.
+
+### 3. Démarrage rapide
+
+Pour vérifier d’abord l’accès en lecture seule :
+
+```bash
+localworkspace serve --read-only
+```
+
+Le mode lecture seule expose les outils de consultation, mais retire les outils d’écriture,
+d’exécution de commandes et de gestion active des processus. Pour autoriser ces opérations :
+
+```bash
+localworkspace serve
+```
+
+Par défaut, le service écoute uniquement sur `127.0.0.1:8765`. Son endpoint MCP local est
+`http://127.0.0.1:8765/mcp`. Laissez le processus actif pendant l’utilisation. Pour arrêter le
+service, faites `Ctrl+C` dans son terminal.
+
+Le jeton est affiché par `localworkspace init` et peut être relu avec :
+
+```bash
+localworkspace token
+```
+
+### 4. Relier un assistant hébergé sur le web
+
+Un assistant exécuté dans le cloud ne peut pas joindre l’adresse locale `127.0.0.1`. Il faut
+donc un tunnel HTTPS vers le service local. Par exemple, installez
+[`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/),
+puis lancez :
+
+```bash
+localworkspace serve --tunnel cloudflared
+```
+
+Pour démarrer en lecture seule avec le tunnel :
+
+```bash
+localworkspace serve --read-only --tunnel cloudflared
+```
+
+Le terminal affiche l’URL MCP complète, de la forme
+`https://<nom>.trycloudflare.com/mcp?token=<jeton>`. Ajoutez cette adresse dans la configuration
+du connecteur MCP de votre assistant. Si le connecteur accepte un en-tête d’authentification,
+préférez l’URL sans jeton et configurez `Authorization: Bearer <jeton>` séparément.
+
+Un quick tunnel Cloudflare fournit une adresse temporaire qui change au prochain démarrage.
+Le terminal qui exécute LocalWorkspace doit rester ouvert. La prise en charge de ngrok est aussi
+disponible avec `localworkspace serve --tunnel ngrok` ; ngrok doit être installé et configuré
+avec son propre jeton. Pour un tunnel que vous gérez vous-même, `--public-url` indique son hôte
+à LocalWorkspace, mais **ne crée pas le tunnel** :
+
+```bash
+localworkspace serve --public-url https://lw.example.net
+```
+
+### Configuration et commandes utiles
+
+La configuration et le journal se trouvent dans `~/.localworkspace/`. Définissez
+`LOCALWORKSPACE_HOME` pour déplacer ce répertoire.
+
+| Commande | Effet |
+|---|---|
+| `localworkspace init` | Crée la configuration et le jeton ; le dossier courant devient le workspace par défaut |
+| `localworkspace serve` | Démarre le service HTTP sur `127.0.0.1:8765` |
+| `localworkspace serve -r ~/projets/a -r ~/projets/b` | Démarre avec ces racines pour cette exécution |
+| `localworkspace serve --read-only` | N’expose pas les outils qui modifient ou exécutent |
+| `localworkspace serve --host 127.0.0.1 --port 9000` | Change l’adresse ou le port d’écoute |
+| `localworkspace token` | Affiche le jeton actuel |
+| `localworkspace token --rotate` | Génère un nouveau jeton ; redémarrez ensuite le service |
+| `localworkspace config` | Affiche la configuration en masquant le jeton |
+
+Les principales options de configuration sont les racines, `host`, `port`, `read_only`, les
+hôtes autorisés, les délais d’exécution et les limites de sortie et de taille des fichiers.
+
+Valeurs par défaut dans `config.json` :
+
+| Clé | Valeur par défaut |
+|---|---|
+| `roots` | Dossier courant lors de `init` |
+| `host` / `port` | `127.0.0.1` / `8765` |
+| `read_only` | `false` |
+| `allowed_hosts` | aucun hôte supplémentaire |
+| `default_timeout` / `max_timeout` | `120` / `1800` secondes |
+| `max_output_chars` | `30000` caractères |
+| `max_file_bytes` | `2000000` octets |
+
+---
+
+## Guide agent/client MCP : se connecter et utiliser les outils
+
+Cette partie s’adresse au client MCP et à l’assistant qui utiliseront le service. Le client doit
+prendre en charge l’un des transports configurés ci-dessous. Pour un assistant web, c’est
+l’utilisateur qui démarre LocalWorkspace et fournit l’URL du tunnel dans les réglages du
+connecteur MCP.
+
+### Client sur la même machine (stdio)
+
+Le client lance lui-même le processus LocalWorkspace. Exemple de configuration utilisé par
+plusieurs clients MCP ; l’emplacement et le format du fichier de configuration dépendent du
+client :
 
 ```json
 {
   "mcpServers": {
     "localworkspace": {
-      "command": "localworkspace",
-      "args": ["serve", "--stdio", "-r", "/chemin/vers/mon-projet"]
+      "command": "/chemin/vers/LocalWorkspace/.venv/bin/localworkspace",
+      "args": ["serve", "--stdio", "-r", "/chemin/absolu/vers/mon-projet"]
     }
   }
 }
 ```
 
-**2. Client qui se connecte à une URL (HTTP)** — le démon tourne déjà :
+Remplacez les deux chemins par des chemins absolus de votre machine. Sur Windows, le binaire de
+l’environnement virtuel se trouve dans `.venv\Scripts\localworkspace.exe`. Un chemin absolu
+évite de dépendre du `PATH` d’un client lancé depuis une application graphique. En stdio, le
+client lance le processus localement et aucun jeton HTTP n’est utilisé ; ce mode ne rend pas un
+ordinateur accessible à un assistant hébergé à distance. `--stdio` ne peut pas être utilisé
+avec `--tunnel` ou `--public-url`.
 
-- URL : `http://127.0.0.1:8765/mcp`
-- Jeton envoyé de l'une des façons suivantes :
-  - `Authorization: Bearer <jeton>` (recommandé) ;
-  - `X-LocalWorkspace-Token: <jeton>` ;
-  - `?token=<jeton>` dans l'URL (pour les clients qui ne savent pas envoyer d'en-têtes ;
-    moins sûr : une URL peut être journalisée).
+### Assistant hébergé sur le web (HTTP)
 
-**3. Chat web / assistant hébergé dans le cloud (tunnel)** — le démon expose une URL publique :
+Configurez l’endpoint MCP fourni par l’utilisateur. Un client situé sur la même machine peut
+utiliser `http://127.0.0.1:8765/mcp`. Un client cloud doit utiliser l’URL HTTPS du tunnel, avec
+le chemin `/mcp`.
 
-L'utilisateur démarre avec `localworkspace serve --tunnel cloudflared` et obtient une URL du
-type `https://quiet-river-1234.trycloudflare.com`. L'agent se connecte à
-`https://quiet-river-1234.trycloudflare.com/mcp?token=<jeton>` (ou avec l'en-tête
-`Authorization` si le client le permet).
+Chaque requête HTTP vers MCP exige le jeton. Les méthodes acceptées sont :
 
-À savoir pour l'agent :
+- `Authorization: Bearer <jeton>` — méthode recommandée ;
+- `X-LocalWorkspace-Token: <jeton>` ;
+- `?token=<jeton>` dans l’URL, pour les clients qui ne prennent pas en charge les en-têtes.
 
-- L'URL et le jeton sont des secrets : quiconque les connaît peut lire, écrire et exécuter
-  des commandes dans les workspaces.
-- Le mode HTTP répond en JSON simple, sans SSE ni session : le démon reste utilisable après
-  un redémarrage.
-- En mode `--read-only`, les outils qui modifient quoi que ce soit sont absents.
+Le paramètre de requête est moins sûr, car les URL peuvent être conservées dans l’historique ou
+les journaux du client. L’endpoint `/health` est ouvert et ne donne pas accès aux outils. Le
+transport HTTP est sans état et répond en JSON, sans flux SSE ; le client doit prendre en charge
+MCP Streamable HTTP dans ce mode.
 
-### Outils disponibles
+### Première utilisation par l’assistant
 
-| Outil | Rôle |
+Après la connexion :
+
+1. Appelez `workspace_info` pour connaître le système, le mode actif et les racines autorisées.
+2. Vérifiez les fichiers et le contexte avant toute modification.
+3. En lecture seule, n’attendez pas les outils d’écriture ou d’exécution : ils ne sont pas
+   exposés dans ce mode.
+4. Pour les commandes longues, démarrez un processus avec `start_process`, puis suivez-le avec
+   `read_process` ; arrêtez-le avec `stop_process` quand il n’est plus nécessaire.
+
+### Outils MCP
+
+| Outil | Usage |
 |---|---|
-| `workspace_info` | OS, shell, racines du workspace, mode, outils installés (git, node, cargo…) |
-| `list_directory` | Arborescence d'un dossier (profondeur réglable) |
-| `read_file` | Lecture avec numéros de ligne, `offset` / `limit` |
-| `search_text` | Recherche par expression régulière dans le contenu |
-| `find_files` | Recherche de fichiers par motif glob |
-| `write_file` | Création / remplacement complet (écriture atomique) |
-| `edit_file` | Remplacement exact et unique, renvoie un diff |
-| `run_command` | Commande shell avec timeout dur, sortie fusionnée stdout+stderr |
-| `start_process` · `read_process` · `send_process_input` · `stop_process` · `list_processes` | Processus de longue durée (serveur de dev, watcher, REPL) |
+| `workspace_info` | Système, utilisateur, racines, mode lecture seule et outils installés |
+| `list_directory` | Liste un dossier d’un workspace |
+| `read_file` | Lit un fichier texte par lignes |
+| `search_text` | Recherche une expression régulière dans les fichiers |
+| `find_files` | Recherche des fichiers par motif glob |
+| `write_file` | Crée ou remplace un fichier complet |
+| `edit_file` | Remplace une chaîne exacte dans un fichier et renvoie un diff |
+| `run_command` | Exécute une commande shell avec délai maximal et sortie limitée |
+| `start_process` | Démarre une commande longue en arrière-plan |
+| `read_process` | Lit la sortie d’un processus géré |
+| `send_process_input` | Envoie une entrée à un processus géré |
+| `stop_process` | Arrête un processus géré et ses descendants |
+| `list_processes` | Liste les processus démarrés par l’outil |
 
-### Utilisation
-
-- Les chemins de fichiers sont confinés aux workspaces déclarés : tout chemin hors de ces
-  racines (y compris via `..` ou un lien symbolique) est refusé.
-- `run_command` exécute un vrai shell avec les droits de l'utilisateur : le dossier de
-  travail est confiné au workspace, mais une commande peut lire ou modifier tout ce que le
-  compte peut atteindre.
-- Les sorties sont tronquées au-delà de `max_output_chars` (défaut 30 000 caractères) ;
-  les processus bloqués sont tués avec leurs descendants.
-- `stdin` est fermé et `GIT_TERMINAL_PROMPT=0` : aucun prompt interactif n'est possible.
-- Chaque appel est consigné dans le journal d'audit `~/.localworkspace/audit.jsonl`.
+Les chemins transmis aux outils de fichiers sont limités aux racines déclarées, y compris après
+résolution des liens symboliques. `cwd` pour `run_command` est également limité à ces racines.
+Cela ne limite cependant pas ce que la commande shell peut lire ou modifier avec les droits du
+compte utilisateur.
 
 ---
 
-## Pour les utilisateurs : exposer son local workspace
+## Sécurité et limites
 
-Cette section s'adresse à la personne qui installe et lance LocalWorkspace pour mettre son
-terminal et ses fichiers à disposition d'un assistant IA.
+- Le service écoute sur la boucle locale par défaut ; les requêtes MCP HTTP exigent le jeton.
+- Un tunnel rend le service joignable depuis Internet. Toute personne qui obtient l’URL contenant
+  le jeton, ou le jeton lui-même, peut appeler les outils accessibles.
+- Les outils de fichiers sont confinés aux workspaces. Les commandes shell s’exécutent avec les
+  droits du compte utilisateur et ne sont pas confinées à ces dossiers.
+- `--read-only` retire les outils qui modifient des fichiers, exécutent des commandes ou pilotent
+  un processus. Ce mode ne constitue pas un bac à sable système.
+- Le journal `~/.localworkspace/audit.jsonl` consigne les appels aux outils et certains
+  paramètres, notamment les commandes lancées. Évitez d’inclure des secrets dans les commandes
+  ou les entrées envoyées aux processus.
+- Pour révoquer un jeton exposé, lancez `localworkspace token --rotate`, puis redémarrez le
+  service et mettez à jour le connecteur MCP.
 
-### Installation
+## Dépannage rapide
 
-Python 3.10 ou plus récent.
+| Symptôme | Vérification |
+|---|---|
+| Réponse HTTP `401` | Jeton absent ou incorrect ; vérifiez l’en-tête ou l’URL configurée |
+| Le connecteur cloud n’atteint pas l’endpoint | `127.0.0.1` n’est accessible que localement ; démarrez un tunnel HTTPS |
+| Le tunnel ne démarre pas | Vérifiez que `cloudflared` ou `ngrok` est installé et accessible dans le `PATH` |
+| Hôte refusé derrière un tunnel personnel | Passez son URL à `--public-url` pour autoriser son nom d’hôte |
+| Les outils d’écriture n’apparaissent pas | Le service a probablement été lancé avec `--read-only` |
 
-```bash
-pip install .            # depuis ce dossier (ou : pipx install .)
-# pour développer :  pip install -e ".[dev]"
-```
+L’endpoint `http://127.0.0.1:8765/health` permet de vérifier localement que le service répond.
 
-### Démarrage rapide
+## Développement et paquet Arch Linux
 
-```bash
-cd ~/mes-projets/mon-app
-localworkspace init            # crée ~/.localworkspace/config.json et un jeton secret
-localworkspace serve           # écoute sur http://127.0.0.1:8765/mcp
-```
-
-Sans `init`, `serve` initialise automatiquement la configuration avec le dossier courant
-comme workspace. Autres commandes :
-
-```bash
-localworkspace token            # affiche le jeton (--rotate pour le renouveler)
-localworkspace config           # affiche la configuration
-localworkspace serve -r ~/projets/a -r ~/projets/b   # plusieurs workspaces (le 1er est le défaut)
-localworkspace serve --read-only                     # lecture seule : ni écriture, ni commandes
-```
-
-### Exposer à un chat web (tunnel)
-
-Un service cloud ne peut pas joindre `127.0.0.1`. LocalWorkspace sait ouvrir lui-même un
-tunnel public et vous donner l'adresse à fournir au chat :
+Depuis la racine du dépôt :
 
 ```bash
-# 1. installer cloudflared une fois (gratuit, sans compte)
-#    macOS : brew install cloudflared      Windows : winget install Cloudflare.cloudflared
-#    Linux : https://github.com/cloudflare/cloudflared/releases
-
-# 2. lancer le démon avec un tunnel
-localworkspace serve --tunnel cloudflared
-```
-
-Le démon affiche alors :
-
-```
-  Adresse publique : https://quiet-river-1234.trycloudflare.com
-  À coller dans le chat (connecteur MCP) :
-
-    https://quiet-river-1234.trycloudflare.com/mcp?token=<votre-jeton>
-```
-
-Collez cette URL dans les réglages « connecteur / serveur MCP personnalisé » du chat. Le
-jeton est dans l'URL parce que beaucoup de clients web n'acceptent pas d'en-têtes
-personnalisés ; si le vôtre permet d'envoyer `Authorization: Bearer <jeton>`, préférez
-l'URL sans `?token=`.
-
-À savoir :
-
-- **L'URL change à chaque démarrage** avec un « quick tunnel » Cloudflare : il faut la
-  remettre à jour dans le chat. Pour une adresse stable, utilisez un tunnel nommé
-  Cloudflare (avec votre domaine), un domaine statique ngrok ou Tailscale Funnel, puis
-  déclarez-la : `localworkspace serve --public-url https://lw.mondomaine.fr`
-- **ngrok** : `localworkspace serve --tunnel ngrok` (nécessite un compte et
-  `ngrok config add-authtoken`). Ce mode n'a pas encore été essayé avec un vrai ngrok.
-- Le mode HTTP répond en JSON simple, sans SSE ni session : les quick tunnels Cloudflare ne
-  gèrent pas le streaming SSE, et le démon reste utilisable après un redémarrage.
-- **L'URL complète est un secret.** Quiconque la connaît peut lire, écrire et exécuter des
-  commandes dans vos workspaces. `localworkspace token --rotate` puis redémarrage
-  l'invalide.
-- Le tunnel est arrêté automatiquement avec le démon (Ctrl+C, SIGTERM, fermeture du
-  terminal).
-
-### Sécurité : ce que LocalWorkspace garantit… et ce qu'il ne garantit pas
-
-L'esprit du projet est de laisser l'IA appliquer **ses propres règles**. LocalWorkspace
-ajoute néanmoins des garde-fous côté machine :
-
-- **Local par défaut** : écoute sur `127.0.0.1` uniquement ; en-têtes `Host` vérifiés
-  (protection contre le *DNS rebinding*) : seul l'hôte du tunnel est ajouté, et seulement
-  en mémoire.
-- **Jeton obligatoire** sur chaque requête (comparaison en temps constant), stocké en
-  `chmod 600`.
-- **Confinement des fichiers** : les outils de fichiers refusent tout chemin hors des
-  workspaces déclarés, y compris via `..` ou un lien symbolique.
-- **Mode lecture seule** (`--read-only`).
-- **Journal d'audit** : chaque appel est consigné dans `~/.localworkspace/audit.jsonl`.
-- **Timeouts durs** : un processus bloqué est tué avec tous ses descendants ; sorties
-  tronquées.
-- **Pas de prompt interactif** : `stdin` fermé, `GIT_TERMINAL_PROMPT=0`.
-
-**Limite importante** : `run_command` exécute un vrai shell avec **vos droits**. Le dossier
-de travail est confiné au workspace, mais une commande peut, par nature, lire ou modifier
-tout ce que votre compte peut atteindre. Ne confiez cet accès qu'à des assistants et des
-sessions en lesquels vous avez confiance.
-
-### Configuration
-
-`~/.localworkspace/config.json` (dossier modifiable avec la variable `LOCALWORKSPACE_HOME`) :
-
-| Clé | Défaut | Description |
-|---|---|---|
-| `token` | généré | Jeton d'accès |
-| `roots` | dossier courant à l'init | Workspaces autorisés (le premier est le défaut) |
-| `host` / `port` | `127.0.0.1` / `8765` | Adresse d'écoute |
-| `read_only` | `false` | Désactive écriture et commandes |
-| `allowed_hosts` | `[]` | Noms d'hôte supplémentaires acceptés (tunnels) |
-| `default_timeout` / `max_timeout` | `120` / `1800` s | Timeout des commandes |
-| `max_output_chars` | `30000` | Taille max de sortie renvoyée à l'IA |
-| `max_file_bytes` | `2000000` | Taille max d'un fichier lu/écrit |
-
-### Développement
-
-```bash
-pip install -e ".[dev]"
+python -m pip install -e ".[dev]"
 pytest
 ```
 
-Structure :
+La CI exécute les tests sous Python 3.12 et construit un paquet Arch Linux. Pour récupérer le
+paquet, ouvrez [les exécutions GitHub Actions](https://github.com/rakmahefa/LocalWorkspace/actions/workflows/ci.yml),
+choisissez un run réussi, puis téléchargez l’artefact **nightly package**. Cet artefact est
+temporaire et suit les dernières modifications du dépôt.
 
-```
-src/localworkspace/
-├── cli.py         # init · serve · token · config
-├── server.py      # serveur MCP : déclaration des outils, app HTTP
-├── terminal.py    # run_command + processus d'arrière-plan
-├── tunnel.py      # tunnel public (cloudflared, ngrok)
-├── workspace.py   # lecture / écriture / édition / recherche de fichiers
-├── security.py    # PathGuard (confinement) + middleware d'authentification
-├── audit.py       # journal d'audit JSONL
-└── config.py      # configuration persistante
-```
-
-Compatible avec les SDK `mcp` 1.x et 2.x. Testé sous Linux ; le support Windows et macOS est
-prévu dans le code mais pas encore validé.
-
-### Feuille de route
-
-- Authentification OAuth pour les clients cloud qui l'exigent
-- Politiques de commandes (liste d'autorisations / d'interdictions) et confirmations
-- Terminal interactif complet (PTY)
-- Tests et packaging Windows / macOS
-
-### Licence
+## Licence
 
 MIT — voir [LICENSE](LICENSE).
