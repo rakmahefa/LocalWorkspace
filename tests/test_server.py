@@ -1,5 +1,9 @@
 import asyncio
+import threading
 
+import pytest
+
+from localworkspace import server
 from localworkspace.server import build_http_app, build_server
 
 
@@ -22,6 +26,40 @@ def test_read_only_mode_hides_mutating_tools(cfg):
     names = _names(build_server(cfg))
     assert "read_file" in names and "workspace_info" in names
     assert not names & {"run_command", "write_file", "edit_file", "start_process", "stop_process"}
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "workspace_method", "arguments"),
+    [
+        ("list_directory", "list_directory", {}),
+        ("read_file", "read_file", {"path": "sample.txt"}),
+        ("write_file", "write_file", {"path": "sample.txt", "content": "new"}),
+        ("edit_file", "edit_file", {"path": "sample.txt", "old_string": "old", "new_string": "new"}),
+    ],
+)
+def test_file_tools_do_not_block_event_loop(cfg, monkeypatch, tool_name, workspace_method, arguments):
+    release = threading.Event()
+
+    def blocking_method(*_args, **_kwargs):
+        release.wait(timeout=1)
+        return "ok"
+
+    monkeypatch.setattr(server.Workspace, workspace_method, blocking_method)
+    mcp = build_server(cfg)
+    timer = threading.Timer(0.2, release.set)
+
+    async def invoke():
+        call = asyncio.create_task(mcp.call_tool(tool_name, arguments))
+        await asyncio.sleep(0.01)
+        assert not call.done(), f"{tool_name} blocked the event loop"
+        return await call
+
+    timer.start()
+    try:
+        assert run(invoke())
+    finally:
+        release.set()
+        timer.cancel()
 
 
 def test_http_app_requires_token(cfg):

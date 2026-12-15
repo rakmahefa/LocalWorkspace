@@ -1,5 +1,6 @@
 """Serveur MCP LocalWorkspace : expose le terminal et les fichiers de la machine locale."""
 
+import asyncio
 import functools
 import getpass
 import platform
@@ -63,6 +64,21 @@ def build_server(cfg: Config):
     guard = PathGuard(cfg.roots)
     ws = Workspace(guard, cfg.max_file_bytes)
     procs = terminal.ProcessManager(cfg.max_output_chars)
+    file_write_lock = asyncio.Lock()
+
+    async def mutate_file(method, *args):
+        async with file_write_lock:
+            worker = asyncio.create_task(asyncio.to_thread(method, *args))
+            try:
+                return await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                # Keep mutations serialized until the thread finishes; cancellation cannot stop it.
+                try:
+                    await worker
+                except Exception:
+                    pass
+                raise
+
     if _SERVER_SUPPORTS_VERSION:
         mcp = _Server("LocalWorkspace", version=__version__, instructions=INSTRUCTIONS)
     else:
@@ -118,7 +134,7 @@ def build_server(cfg: Config):
         """List a directory inside the workspace (default: the first workspace root).
         depth (1-6) expands subdirectories; heavy folders like node_modules are not expanded."""
         audit.log("list_directory", path=path, depth=depth)
-        return ws.list_directory(path, depth, include_hidden)
+        return await asyncio.to_thread(ws.list_directory, path, depth, include_hidden)
 
     @tool(read_only=True, idempotent=True)
     async def read_file(path: str, offset: int = 1, limit: int = 2000,
@@ -126,23 +142,19 @@ def build_server(cfg: Config):
         """Read a text file. offset is the 1-based first line, limit the max number of lines.
         Output lines are prefixed with their number unless line_numbers=false."""
         audit.log("read_file", path=path, offset=offset, limit=limit)
-        return ws.read_file(path, offset, limit, line_numbers)
+        return await asyncio.to_thread(ws.read_file, path, offset, limit, line_numbers)
 
     @tool(read_only=True, idempotent=True)
     async def search_text(pattern: str, path: str | None = None, glob: str | None = None,
                           ignore_case: bool = False, max_results: int = 100) -> str:  # fmt: skip
         """Search file contents with a Python regular expression. Returns file:line:text.
         glob filters file names (e.g. '*.py'). Skips .git, node_modules, binaries, etc."""
-        import asyncio
-
         audit.log("search_text", pattern=pattern, path=path, glob=glob)
         return await asyncio.to_thread(ws.search_text, pattern, path, glob, ignore_case, max_results)
 
     @tool(read_only=True, idempotent=True)
     async def find_files(pattern: str, path: str | None = None, max_results: int = 200) -> str:
         """Find files by glob pattern on name or relative path (e.g. '*.toml', 'src/**/*.py')."""
-        import asyncio
-
         audit.log("find_files", pattern=pattern, path=path)
         return await asyncio.to_thread(ws.find_files, pattern, path, max_results)
 
@@ -151,7 +163,7 @@ def build_server(cfg: Config):
         """Create or fully overwrite a text file (atomic write). For small changes to an
         existing file prefer edit_file."""
         audit.log("write_file", path=path, bytes=len(content))
-        return ws.write_file(path, content, create_dirs)
+        return await mutate_file(ws.write_file, path, content, create_dirs)
 
     @tool(read_only=False, destructive=True, mutating=True)
     async def edit_file(path: str, old_string: str, new_string: str,
@@ -159,7 +171,7 @@ def build_server(cfg: Config):
         """Replace old_string by new_string in a file. old_string must match exactly
         (including whitespace) and be unique unless replace_all=true. Returns a diff."""
         audit.log("edit_file", path=path, replace_all=replace_all)
-        return ws.edit_file(path, old_string, new_string, replace_all)
+        return await mutate_file(ws.edit_file, path, old_string, new_string, replace_all)
 
     # --------------------------------------------------------------- terminal
     @tool(read_only=False, destructive=True, mutating=True)
