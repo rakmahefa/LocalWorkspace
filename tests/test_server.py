@@ -96,7 +96,7 @@ def test_tool_errors_reach_the_model(cfg):
     import pytest
 
     mcp = build_server(cfg)
-    with pytest.raises(Exception, match="hors des workspaces"):
+    with pytest.raises(Exception, match="outside the allowed workspaces"):
         run(mcp.call_tool("read_file", {"path": "../../etc/passwd"}))
 
 
@@ -115,7 +115,7 @@ def test_process_reads_and_lists_are_audited_without_output(cfg):
         await asyncio.sleep(0.2)
         await mcp.call_tool("read_process", {"process_id": process_id})
         await mcp.call_tool("list_processes", {})
-        await mcp._lw_processes.shutdown()
+        await mcp.call_tool("stop_process", {"process_id": process_id})
 
     run(invoke())
     entries = [json.loads(line) for line in server.audit.audit_path().read_text().splitlines()]
@@ -124,3 +124,15 @@ def test_process_reads_and_lists_are_audited_without_output(cfg):
     assert len(reads) == 1 and reads[0]["process_id"]
     assert len(listings) == 1
     assert "private-output" not in server.audit.audit_path().read_text()
+
+
+def test_server_lifespan_stops_background_processes(cfg):
+    mcp = build_server(cfg)
+
+    async def invoke():
+        async with mcp.settings.lifespan(mcp):
+            await mcp.call_tool("start_process", {"command": "sleep 60"})
+        result = await mcp.call_tool("list_processes", {})
+        assert result.content[0].text == "No background processes."
+
+    run(invoke())

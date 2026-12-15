@@ -26,7 +26,7 @@ def test_read_offset_limit(ws):
 
 def test_binary_not_displayed(ws, root):
     (root / "b.bin").write_bytes(b"\x00\x01\x02")
-    assert "binaire" in ws.read_file("b.bin")
+    assert "binary file" in ws.read_file("b.bin")
 
 
 def test_edit_unique(ws, root):
@@ -38,11 +38,13 @@ def test_edit_unique(ws, root):
 
 def test_edit_ambiguous_and_missing(ws):
     ws.write_file("f.py", "a\na\n")
-    with pytest.raises(ValueError, match="2 fois"):
+    with pytest.raises(ValueError, match="must not be identical"):
+        ws.edit_file("f.py", "a", "a")
+    with pytest.raises(ValueError, match="appears 2 times"):
         ws.edit_file("f.py", "a", "b")
-    with pytest.raises(ValueError, match="introuvable"):
+    with pytest.raises(ValueError, match="not found"):
         ws.edit_file("f.py", "zzz", "b")
-    assert "2 remplacement" in ws.edit_file("f.py", "a", "b", replace_all=True)
+    assert "2 replacement(s)" in ws.edit_file("f.py", "a", "b", replace_all=True)
 
 
 def test_edit_preserves_crlf(ws, root):
@@ -73,6 +75,6 @@ def test_search_and_find(ws):
     ws.write_file("sub/b.txt", "hello world\n")
     hits = ws.search_text("hello", glob="*.py")
     assert "a.py:1:def hello" in hits and "b.txt" not in hits
-    assert "Aucun" in ws.search_text("zzzzz")
+    assert "No results" in ws.search_text("zzzzz")
     assert "sub/b.txt" in ws.find_files("**/*.txt")
     assert "a.py" in ws.find_files("*.py")

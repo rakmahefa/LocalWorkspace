@@ -18,7 +18,7 @@ class PathGuard:
 
     def __init__(self, roots: list[str]):
         if not roots:
-            raise ValueError("Au moins une racine de workspace est nécessaire.")
+            raise ValueError("At least one workspace root is required.")
         self.roots = [Path(r).expanduser().resolve() for r in roots]
 
     @property
@@ -36,7 +36,7 @@ class PathGuard:
         if not self.contains(resolved):
             allowed = ", ".join(str(r) for r in self.roots)
             raise PermissionError(
-                f"Chemin hors des workspaces autorisés : {resolved} (autorisés : {allowed})"
+                f"Path outside the allowed workspaces: {resolved} (allowed: {allowed})"
             )
         return resolved
 

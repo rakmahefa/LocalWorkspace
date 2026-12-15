@@ -21,7 +21,7 @@ def truncate(text: str, limit: int) -> str:
     head = limit // 3
     tail = limit - head
     cut = len(text) - limit
-    return f"{text[:head]}\n\n… [{cut} caractères tronqués] …\n\n{text[-tail:]}"
+    return f"{text[:head]}\n\n… [{cut} characters truncated] …\n\n{text[-tail:]}"
 
 
 def _env() -> dict[str, str]:
@@ -72,11 +72,11 @@ class CommandResult:
 
     def format(self) -> str:
         if self.timed_out:
-            status = f"TIMEOUT (processus arrêté après {self.duration:.0f}s)"
+            status = f"TIMEOUT (process stopped after {self.duration:.0f}s)"
         else:
             status = f"exit_code={self.exit_code}"
         header = f"[{status} | {self.duration:.2f}s | cwd={self.cwd}]"
-        return f"{header}\n{self.output}" if self.output else f"{header}\n(aucune sortie)"
+        return f"{header}\n{self.output}" if self.output else f"{header}\n(no output)"
 
 
 async def run_command(command: str, cwd: str, timeout: float, max_chars: int) -> CommandResult:
@@ -146,7 +146,7 @@ class ManagedProcess:
 
 
 class ProcessManager:
-    """Processus d'arrière-plan (serveurs de dev, watchers, REPL…) pilotables par l'IA."""
+    """Background processes (dev servers, watchers, REPLs, etc.) controlled by the AI."""
 
     def __init__(self, max_chars: int = 30_000, max_processes: int = 16,
                  max_retained_exited: int = 16):
@@ -176,13 +176,13 @@ class ProcessManager:
         try:
             return self._procs[pid]
         except KeyError:
-            raise ValueError(f"Processus inconnu : {pid!r} (voir list_processes)") from None
+            raise ValueError(f"Unknown process id: {pid!r} (see list_processes)") from None
 
     async def start(self, command: str, cwd: str) -> ManagedProcess:
         self._prune_exited()
         alive = sum(1 for p in self._procs.values() if p.running)
         if alive >= self.max_processes:
-            raise RuntimeError(f"Trop de processus actifs ({alive}). Arrêtez-en avec stop_process.")
+            raise RuntimeError(f"Too many active processes ({alive}). Stop one with stop_process.")
         proc = await asyncio.create_subprocess_shell(
             command,
             cwd=cwd,
@@ -205,16 +205,16 @@ class ProcessManager:
         lost = max(0, mp.dropped - mp.read_pos) if not everything else 0
         text = bytes(mp.buffer[start - mp.dropped :]).decode("utf-8", errors="replace")
         mp.read_pos = absolute_end
-        prefix = f"[{lost} octets perdus : tampon dépassé]\n" if lost else ""
+        prefix = f"[{lost} bytes lost: output buffer limit exceeded]\n" if lost else ""
         header = f"[{mp.id} | {mp.status()} | {mp.command}]"
         body = truncate(prefix + text, self.max_chars)
-        return f"{header}\n{body}" if body else f"{header}\n(pas de nouvelle sortie)"
+        return f"{header}\n{body}" if body else f"{header}\n(no new output)"
 
     async def send_input(self, pid: str, data: str) -> None:
         self._prune_exited(keep=pid)
         mp = self._get(pid)
         if not mp.running or mp.proc.stdin is None:
-            raise RuntimeError(f"Le processus {pid} n'est plus actif.")
+            raise RuntimeError(f"Process {pid} is no longer running.")
         mp.proc.stdin.write(data.encode("utf-8"))
         await mp.proc.stdin.drain()
 
@@ -232,7 +232,7 @@ class ProcessManager:
     def list(self) -> str:
         self._prune_exited()
         if not self._procs:
-            return "Aucun processus d'arrière-plan."
+            return "No background processes."
         lines = []
         for mp in self._procs.values():
             age = time.monotonic() - mp.started

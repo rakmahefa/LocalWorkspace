@@ -6,6 +6,7 @@ import getpass
 import platform
 import shutil
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from mcp.types import ToolAnnotations
@@ -53,6 +54,13 @@ def build_server(cfg: Config):
     procs = terminal.ProcessManager(cfg.max_output_chars)
     file_write_lock = asyncio.Lock()
 
+    @asynccontextmanager
+    async def process_lifespan(_server):
+        try:
+            yield None
+        finally:
+            await procs.shutdown()
+
     async def mutate_file(method, *args):
         async with file_write_lock:
             worker = asyncio.create_task(asyncio.to_thread(method, *args))
@@ -66,8 +74,9 @@ def build_server(cfg: Config):
                     pass
                 raise
 
-    mcp = MCPServer("LocalWorkspace", version=__version__, instructions=INSTRUCTIONS)
-    mcp._lw_processes = procs  # accessible pour l'arrêt propre / les tests
+    mcp = MCPServer(
+        "LocalWorkspace", version=__version__, instructions=INSTRUCTIONS, lifespan=process_lifespan
+    )
 
     def tool(*, read_only: bool, destructive: bool = False, idempotent: bool = False,
              mutating: bool = False):  # fmt: skip
@@ -179,7 +188,7 @@ def build_server(cfg: Config):
         workdir = guard.resolve(cwd)
         audit.log("start_process", command=command, cwd=str(workdir))
         mp = await procs.start(command, str(workdir))
-        return f"Processus démarré : id={mp.id} (pid {mp.proc.pid}). Utilisez read_process pour voir sa sortie."
+        return f"Process started: id={mp.id} (pid {mp.proc.pid}). Use read_process to inspect its output."
 
     @tool(read_only=True)
     async def read_process(process_id: str, everything: bool = False) -> str:
@@ -193,7 +202,7 @@ def build_server(cfg: Config):
         """Write text to a background process's stdin (add a trailing newline to submit)."""
         audit.log("send_process_input", process_id=process_id, text=text)
         await procs.send_input(process_id, text)
-        return "Envoyé."
+        return "Sent."
 
     @tool(read_only=False, destructive=True, mutating=True)
     async def stop_process(process_id: str) -> str:

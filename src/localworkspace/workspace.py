@@ -35,7 +35,7 @@ class Workspace:
     ) -> str:  # fmt: skip
         root = self.guard.resolve(path)
         if not root.is_dir():
-            raise NotADirectoryError(f"Pas un dossier : {self.guard.display(root)}")
+            raise NotADirectoryError(f"Not a directory: {self.guard.display(root)}")
         depth = max(1, min(depth, 6))
         lines: list[str] = [f"{self.guard.display(root)}/"]
         count = 0
@@ -48,7 +48,7 @@ class Workspace:
                     directory.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())
                 )
             except PermissionError:
-                lines.append("  " * level + "[accès refusé]")
+                lines.append("  " * level + "[access denied]")
                 return
             for entry in entries:
                 if not include_hidden and entry.name.startswith("."):
@@ -62,7 +62,7 @@ class Workspace:
                 size = ""
                 if not is_dir:
                     try:
-                        size = f"  ({entry.stat().st_size} o)"
+                        size = f"  ({entry.stat().st_size} bytes)"
                     except OSError:
                         pass
                 lines.append("  " * level + entry.name + suffix + size)
@@ -71,7 +71,7 @@ class Workspace:
 
         walk(root, 1)
         if truncated:
-            lines.append(f"… liste tronquée à {max_entries} entrées (affinez path ou depth)")
+            lines.append(f"… listing truncated at {max_entries} entries (narrow path or depth)")
         return "\n".join(lines)
 
     def read_file(
@@ -79,9 +79,9 @@ class Workspace:
     ) -> str:  # fmt: skip
         file = self.guard.resolve(path)
         if not file.is_file():
-            raise FileNotFoundError(f"Fichier introuvable : {self.guard.display(file)}")
+            raise FileNotFoundError(f"File not found: {self.guard.display(file)}")
         if _is_binary(file):
-            return f"{self.guard.display(file)} : fichier binaire ({file.stat().st_size} octets), non affiché."
+            return f"{self.guard.display(file)}: binary file ({file.stat().st_size} bytes), not displayed."
         offset = max(1, offset)
         limit = max(1, min(limit, 10_000))
         out: list[str] = []
@@ -96,10 +96,10 @@ class Workspace:
                 line = line.rstrip("\r\n")
                 out.append(f"{n:>6}\t{line}" if line_numbers else line)
         if not out and offset > 1:
-            return f"(le fichier a moins de {offset} lignes)"
+            return f"(file has fewer than {offset} lines)"
         text = "\n".join(out)
         if more:
-            text += f"\n… [suite disponible : offset={offset + limit}]"
+            text += f"\n… [more available: offset={offset + limit}]"
         return text
 
     # ----------------------------------------------------------------- écriture
@@ -107,26 +107,26 @@ class Workspace:
         file = self.guard.resolve(path)
         data = content.encode("utf-8")
         if len(data) > self.max_file_bytes:
-            raise ValueError(f"Contenu trop volumineux ({len(data)} > {self.max_file_bytes} octets).")
+            raise ValueError(f"Content too large ({len(data)} > {self.max_file_bytes} bytes).")
         existed = file.exists()
         if file.is_dir():
-            raise IsADirectoryError(f"{self.guard.display(file)} est un dossier.")
+            raise IsADirectoryError(f"{self.guard.display(file)} is a directory.")
         if create_dirs:
             file.parent.mkdir(parents=True, exist_ok=True)
         self._atomic_write(file, data)
-        verb = "modifié" if existed else "créé"
-        return f"{self.guard.display(file)} {verb} ({len(data)} octets, {content.count(chr(10)) + 1} lignes)"
+        verb = "updated" if existed else "created"
+        return f"{self.guard.display(file)} {verb} ({len(data)} bytes, {content.count(chr(10)) + 1} lines)"
 
     def edit_file(
         self, path: str, old_string: str, new_string: str, replace_all: bool = False
     ) -> str:  # fmt: skip
         file = self.guard.resolve(path)
         if not file.is_file():
-            raise FileNotFoundError(f"Fichier introuvable : {self.guard.display(file)}")
+            raise FileNotFoundError(f"File not found: {self.guard.display(file)}")
         if old_string == new_string:
-            raise ValueError("old_string et new_string sont identiques.")
+            raise ValueError("old_string and new_string must not be identical.")
         if not old_string:
-            raise ValueError("old_string ne doit pas être vide (utilisez write_file).")
+            raise ValueError("old_string must not be empty (use write_file).")
         with file.open("r", encoding="utf-8", newline="") as fh:
             original = fh.read()
         old, new = old_string, new_string
@@ -135,13 +135,13 @@ class Workspace:
         count = original.count(old)
         if count == 0:
             raise ValueError(
-                "old_string introuvable. Vérifiez l'indentation et les espaces exacts "
-                "(relisez le fichier avec read_file)."
+                "old_string not found. Check the exact indentation and whitespace "
+                "(read the file again with read_file)."
             )
         if count > 1 and not replace_all:
             raise ValueError(
-                f"old_string apparaît {count} fois : ajoutez du contexte pour le rendre unique, "
-                "ou utilisez replace_all=true."
+                f"old_string appears {count} times: add context to make it unique, "
+                "or use replace_all=true."
             )
         updated = original.replace(old, new) if replace_all else original.replace(old, new, 1)
         self._atomic_write(file, updated.encode("utf-8"))
@@ -151,8 +151,8 @@ class Workspace:
                 self.guard.display(file), self.guard.display(file), lineterm="", n=2,
             )  # fmt: skip
         )
-        shown = "\n".join(diff[:60]) + ("\n… (diff tronqué)" if len(diff) > 60 else "")
-        return f"{count if replace_all else 1} remplacement(s) dans {self.guard.display(file)}\n{shown}"
+        shown = "\n".join(diff[:60]) + ("\n… (diff truncated)" if len(diff) > 60 else "")
+        return f"{count if replace_all else 1} replacement(s) in {self.guard.display(file)}\n{shown}"
 
     @staticmethod
     def _atomic_write(file: Path, data: bytes) -> None:
@@ -187,7 +187,7 @@ class Workspace:
         try:
             rx = re.compile(pattern, re.IGNORECASE if ignore_case else 0)
         except re.error as exc:
-            raise ValueError(f"Expression régulière invalide : {exc}") from None
+            raise ValueError(f"Invalid regular expression: {exc}") from None
         results: list[str] = []
         truncated = False
         for file in self._iter_files(root):
@@ -211,9 +211,9 @@ class Workspace:
             if truncated:
                 break
         if not results:
-            return "Aucun résultat."
+            return "No results."
         if truncated:
-            results.append(f"… arrêté à {max_results} résultats (affinez pattern, path ou glob)")
+            results.append(f"… stopped at {max_results} results (narrow pattern, path, or glob)")
         return "\n".join(results)
 
     def find_files(self, pattern: str, path: str | None = None, max_results: int = 200) -> str:
@@ -227,6 +227,6 @@ class Workspace:
             if any(fnmatch.fnmatch(rel, p) or fnmatch.fnmatch(file.name, p) for p in patterns):
                 results.append(self.guard.display(file))
                 if len(results) >= max_results:
-                    results.append(f"… arrêté à {max_results} résultats")
+                    results.append(f"… stopped at {max_results} results")
                     break
-        return "\n".join(results) if results else "Aucun fichier."
+        return "\n".join(results) if results else "No files found."

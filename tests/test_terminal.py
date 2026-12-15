@@ -42,7 +42,7 @@ def test_stdin_is_closed(root):
 
 def test_output_truncation():
     out = terminal.truncate("x" * 1000, 100)
-    assert "tronqués" in out and len(out) < 300
+    assert "truncated" in out and len(out) < 300
 
 
 def test_process_manager_lifecycle(root):
@@ -56,10 +56,10 @@ def test_process_manager_lifecycle(root):
             if "echo:ping" in out:
                 break
         assert "echo:ping" in out and "running" in out
-        assert "pas de nouvelle sortie" in pm.read(mp.id)  # déjà lu
+        assert "no new output" in pm.read(mp.id)  # already read
         assert mp.id in pm.list()
         await pm.stop(mp.id)
-        assert "Aucun" in pm.list()
+        assert "No background processes" in pm.list()
 
     run(scenario())
 
@@ -76,7 +76,7 @@ def test_process_manager_bounds_retained_exited_processes(root):
             process_ids.append(mp.id)
 
         assert set(pm._procs) == set(process_ids[-2:])
-        with pytest.raises(ValueError, match="Processus inconnu"):
+        with pytest.raises(ValueError, match="Unknown process id"):
             pm.read(process_ids[0])
         assert "3" in pm.read(process_ids[-1], everything=True)
         await pm.shutdown()
