@@ -170,6 +170,7 @@ class ProcessManager:
             if excess > 0:
                 del mp.buffer[:excess]
                 mp.dropped += excess
+        await mp.proc.wait()
         self._prune_exited()
 
     def _get(self, pid: str) -> ManagedProcess:
