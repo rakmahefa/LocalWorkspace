@@ -98,3 +98,29 @@ def test_tool_errors_reach_the_model(cfg):
     mcp = build_server(cfg)
     with pytest.raises(Exception, match="hors des workspaces"):
         run(mcp.call_tool("read_file", {"path": "../../etc/passwd"}))
+
+
+def test_process_reads_and_lists_are_audited_without_output(cfg):
+    import base64
+    import json
+    import sys
+
+    mcp = build_server(cfg)
+    encoded_output = base64.b64encode(b"private-output").decode()
+    command = f"{sys.executable} -c \"import base64; print(base64.b64decode('{encoded_output}').decode())\""
+
+    async def invoke():
+        started = await mcp.call_tool("start_process", {"command": command})
+        process_id = started.content[0].text.split("id=", 1)[1].split()[0]
+        await asyncio.sleep(0.2)
+        await mcp.call_tool("read_process", {"process_id": process_id})
+        await mcp.call_tool("list_processes", {})
+        await mcp._lw_processes.shutdown()
+
+    run(invoke())
+    entries = [json.loads(line) for line in server.audit.audit_path().read_text().splitlines()]
+    reads = [entry for entry in entries if entry["tool"] == "read_process"]
+    listings = [entry for entry in entries if entry["tool"] == "list_processes"]
+    assert len(reads) == 1 and reads[0]["process_id"]
+    assert len(listings) == 1
+    assert "private-output" not in server.audit.audit_path().read_text()

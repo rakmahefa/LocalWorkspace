@@ -1,6 +1,8 @@
 import asyncio
 import sys
 
+import pytest
+
 from localworkspace import terminal
 
 PY = f'"{sys.executable}"'
@@ -58,5 +60,25 @@ def test_process_manager_lifecycle(root):
         assert mp.id in pm.list()
         await pm.stop(mp.id)
         assert "Aucun" in pm.list()
+
+    run(scenario())
+
+
+def test_process_manager_bounds_retained_exited_processes(root):
+    async def scenario():
+        pm = terminal.ProcessManager(max_retained_exited=2)
+        process_ids = []
+        for value in range(4):
+            mp = await pm.start(f'{PY} -c "print({value})"', str(root))
+            await mp.proc.wait()
+            if mp.reader:
+                await mp.reader
+            process_ids.append(mp.id)
+
+        assert set(pm._procs) == set(process_ids[-2:])
+        with pytest.raises(ValueError, match="Processus inconnu"):
+            pm.read(process_ids[0])
+        assert "3" in pm.read(process_ids[-1], everything=True)
+        await pm.shutdown()
 
     run(scenario())

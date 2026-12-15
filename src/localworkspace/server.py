@@ -201,6 +201,7 @@ def build_server(cfg: Config):
     async def read_process(process_id: str, everything: bool = False) -> str:
         """Read output produced by a background process since the last read
         (or everything still buffered if everything=true), plus its status."""
+        audit.log("read_process", process_id=process_id, everything=everything)
         return procs.read(process_id, everything)
 
     @tool(read_only=False, mutating=True)
@@ -219,6 +220,7 @@ def build_server(cfg: Config):
     @tool(read_only=True)
     async def list_processes() -> str:
         """List background processes started through start_process."""
+        audit.log("list_processes")
         return procs.list()
 
     return mcp

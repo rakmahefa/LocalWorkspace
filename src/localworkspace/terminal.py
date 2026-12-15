@@ -148,10 +148,19 @@ class ManagedProcess:
 class ProcessManager:
     """Processus d'arrière-plan (serveurs de dev, watchers, REPL…) pilotables par l'IA."""
 
-    def __init__(self, max_chars: int = 30_000, max_processes: int = 16):
+    def __init__(self, max_chars: int = 30_000, max_processes: int = 16,
+                 max_retained_exited: int = 16):
         self.max_chars = max_chars
         self.max_processes = max_processes
+        self.max_retained_exited = max(0, max_retained_exited)
         self._procs: dict[str, ManagedProcess] = {}
+
+    def _prune_exited(self, keep: str | None = None) -> None:
+        """Keep only the newest exited processes, preserving a process being accessed."""
+        exited = [pid for pid, mp in self._procs.items() if not mp.running and pid != keep]
+        excess = len(exited) - self.max_retained_exited
+        for pid in exited[:max(0, excess)]:
+            del self._procs[pid]
 
     async def _pump(self, mp: ManagedProcess) -> None:
         assert mp.proc.stdout is not None
@@ -161,6 +170,7 @@ class ProcessManager:
             if excess > 0:
                 del mp.buffer[:excess]
                 mp.dropped += excess
+        self._prune_exited()
 
     def _get(self, pid: str) -> ManagedProcess:
         try:
@@ -169,6 +179,7 @@ class ProcessManager:
             raise ValueError(f"Processus inconnu : {pid!r} (voir list_processes)") from None
 
     async def start(self, command: str, cwd: str) -> ManagedProcess:
+        self._prune_exited()
         alive = sum(1 for p in self._procs.values() if p.running)
         if alive >= self.max_processes:
             raise RuntimeError(f"Trop de processus actifs ({alive}). Arrêtez-en avec stop_process.")
@@ -187,6 +198,7 @@ class ProcessManager:
         return mp
 
     def read(self, pid: str, everything: bool = False) -> str:
+        self._prune_exited(keep=pid)
         mp = self._get(pid)
         absolute_end = mp.dropped + len(mp.buffer)
         start = mp.dropped if everything else max(mp.read_pos, mp.dropped)
@@ -199,6 +211,7 @@ class ProcessManager:
         return f"{header}\n{body}" if body else f"{header}\n(pas de nouvelle sortie)"
 
     async def send_input(self, pid: str, data: str) -> None:
+        self._prune_exited(keep=pid)
         mp = self._get(pid)
         if not mp.running or mp.proc.stdin is None:
             raise RuntimeError(f"Le processus {pid} n'est plus actif.")
@@ -206,6 +219,7 @@ class ProcessManager:
         await mp.proc.stdin.drain()
 
     async def stop(self, pid: str) -> str:
+        self._prune_exited(keep=pid)
         mp = self._get(pid)
         await _kill_tree(mp.proc, grace=3.0)
         if mp.reader:
@@ -216,6 +230,7 @@ class ProcessManager:
         return final
 
     def list(self) -> str:
+        self._prune_exited()
         if not self._procs:
             return "Aucun processus d'arrière-plan."
         lines = []
