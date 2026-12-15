@@ -10,20 +10,9 @@ from pathlib import Path
 
 from mcp.types import ToolAnnotations
 from starlette.applications import Starlette
-
-try:  # mcp >= 2
-    from mcp.server.mcpserver import MCPServer as _Server
-    from mcp.server.mcpserver.exceptions import ToolError
-    _SERVER_SUPPORTS_VERSION = True
-except ImportError:  # mcp 1.x
-    from mcp.server.fastmcp import FastMCP as _Server
-    from mcp.server.fastmcp.exceptions import ToolError
-    _SERVER_SUPPORTS_VERSION = False
-
-try:
-    from mcp.server.transport_security import TransportSecuritySettings
-except ImportError:  # pragma: no cover
-    TransportSecuritySettings = None
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 
 from . import __version__, audit, terminal
 from .config import Config
@@ -50,14 +39,12 @@ _TOOLCHAINS = ["git", "python3", "python", "pip", "node", "npm", "pnpm", "yarn",
 
 
 def _annotations(read_only: bool, destructive: bool = False, idempotent: bool = False):
-    fields = ToolAnnotations.model_fields
-    if "readOnlyHint" in fields:  # mcp 1.x
-        kw = dict(readOnlyHint=read_only, destructiveHint=destructive,
-                  idempotentHint=idempotent, openWorldHint=False)  # fmt: skip
-    else:  # mcp 2.x
-        kw = dict(read_only_hint=read_only, destructive_hint=destructive,
-                  idempotent_hint=idempotent, open_world_hint=False)  # fmt: skip
-    return ToolAnnotations(**kw)
+    return ToolAnnotations(
+        read_only_hint=read_only,
+        destructive_hint=destructive,
+        idempotent_hint=idempotent,
+        open_world_hint=False,
+    )
 
 
 def build_server(cfg: Config):
@@ -79,10 +66,7 @@ def build_server(cfg: Config):
                     pass
                 raise
 
-    if _SERVER_SUPPORTS_VERSION:
-        mcp = _Server("LocalWorkspace", version=__version__, instructions=INSTRUCTIONS)
-    else:
-        mcp = _Server("LocalWorkspace", instructions=INSTRUCTIONS)
+    mcp = MCPServer("LocalWorkspace", version=__version__, instructions=INSTRUCTIONS)
     mcp._lw_processes = procs  # accessible pour l'arrêt propre / les tests
 
     def tool(*, read_only: bool, destructive: bool = False, idempotent: bool = False,
@@ -227,8 +211,6 @@ def build_server(cfg: Config):
 
 
 def _transport_security(cfg: Config):
-    if TransportSecuritySettings is None:
-        return None
     hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
     origins = ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"]
     for host in cfg.allowed_hosts:
@@ -249,15 +231,7 @@ def build_http_app(cfg: Config, mcp=None) -> Starlette:
     """
     mcp = mcp or build_server(cfg)
     security = _transport_security(cfg)
-    settings = getattr(mcp, "settings", None)
-    if settings is not None and "host" in type(settings).model_fields:  # mcp 1.x : réglages sur l'objet serveur
-        settings.host, settings.port = cfg.host, cfg.port
-        settings.json_response, settings.stateless_http = True, True
-        if security is not None:
-            settings.transport_security = security
-        app = mcp.streamable_http_app()
-    else:  # mcp 2.x
-        app = mcp.streamable_http_app(
-            transport_security=security, host=cfg.host, json_response=True, stateless_http=True
-        )
+    app = mcp.streamable_http_app(
+        transport_security=security, host=cfg.host, json_response=True, stateless_http=True
+    )
     return AuthMiddleware(app, cfg.token)

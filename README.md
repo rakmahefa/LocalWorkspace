@@ -33,8 +33,8 @@ remplacement des règles de sécurité du client.**
 
 ### 1. Installer LocalWorkspace
 
-Prérequis : Python 3.10 ou plus récent. Depuis un terminal, clonez le dépôt et installez le
-programme dans un environnement virtuel :
+Prérequis : Python 3.10 ou plus récent et le SDK MCP 2.x (installé automatiquement). Depuis un
+terminal, clonez le dépôt et installez le programme dans un environnement virtuel :
 
 ```bash
 git clone https://github.com/rakmahefa/LocalWorkspace.git
@@ -304,9 +304,9 @@ python -m pip install -e ".[dev]"
 pytest
 ```
 
-La CI exécute les tests sous Python 3.12, construit le paquet Arch Linux, l’installe avec Pacman
-et vérifie le démarrage de la commande dans un environnement vierge. Pour récupérer le paquet,
-ouvrez [les exécutions GitHub Actions](https://github.com/rakmahefa/LocalWorkspace/actions/workflows/ci.yml),
+La CI exécute les tests sous Python 3.10 à 3.14, construit le paquet Arch Linux pour Python 3.14,
+l’installe avec Pacman et vérifie le démarrage de la commande dans un environnement vierge. Pour
+récupérer le paquet, ouvrez [les exécutions GitHub Actions](https://github.com/rakmahefa/LocalWorkspace/actions/workflows/ci.yml),
 choisissez un run réussi, puis téléchargez l’artefact **nightly package**. Cet artefact est
 temporaire et suit les dernières modifications du dépôt.
 
