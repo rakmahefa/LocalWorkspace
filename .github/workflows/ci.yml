@@ -24,6 +24,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
+      - name: Verify pinned Arch dependencies on Python 3.11
+        if: matrix.python-version == '3.11'
+        run: |
+          python -m pip download --dest "$RUNNER_TEMP/localworkspace-wheelhouse" \
+            --only-binary=:all: --require-hashes -r requirements.lock
       - name: Run tests
         run: pytest
 

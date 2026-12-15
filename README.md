@@ -57,7 +57,7 @@ python -m pip install .
 Gardez cet environnement virtuel activé dans le terminal où vous lancez `localworkspace`.
 Après l’installation, vous pouvez vous déplacer dans le dossier du projet à exposer :
 
-Sur Arch Linux x86_64 avec Python 3.14, clonez le dépôt et construisez le paquet :
+Sur Arch Linux x86_64 avec Python 3.11 à 3.14, clonez le dépôt et construisez le paquet :
 
 ```bash
 git clone https://github.com/rakmahefa/LocalWorkspace.git
@@ -304,9 +304,10 @@ python -m pip install -e ".[dev]"
 pytest
 ```
 
-La CI exécute les tests sous Python 3.10 à 3.14, construit le paquet Arch Linux pour Python 3.14,
-l’installe avec Pacman et vérifie le démarrage de la commande dans un environnement vierge. Pour
-récupérer le paquet, ouvrez [les exécutions GitHub Actions](https://github.com/rakmahefa/LocalWorkspace/actions/workflows/ci.yml),
+La CI exécute les tests sous Python 3.10 à 3.14, vérifie le verrou Arch sous Python 3.11, puis
+construit le paquet Arch Linux pour Python 3.14, l’installe avec Pacman et vérifie le démarrage de
+la commande dans un environnement vierge. Pour récupérer le paquet, ouvrez
+[les exécutions GitHub Actions](https://github.com/rakmahefa/LocalWorkspace/actions/workflows/ci.yml),
 choisissez un run réussi, puis téléchargez l’artefact **nightly package**. Cet artefact est
 temporaire et suit les dernières modifications du dépôt.
 

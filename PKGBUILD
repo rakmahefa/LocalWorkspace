@@ -1,12 +1,12 @@
 # Maintainer: LocalWorkspace contributors
 pkgname=localworkspace
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 pkgdesc="Local MCP workspace service for AI assistants"
 arch=('x86_64')
 url="https://github.com/rakmahefa/LocalWorkspace"
 license=('MIT')
-depends=('python>=3.14' 'python<3.15' 'python-pip' 'bash' 'util-linux' 'ca-certificates')
+depends=('python>=3.11' 'python<3.15' 'python-pip' 'bash' 'util-linux' 'ca-certificates')
 makedepends=('python-build' 'python-hatchling' 'python-wheel')
 # Pin an immutable upstream snapshot; update _commit and sha256sums with each source release.
 _commit=0e880bd223e2d441b1f45e1f9f22d6b85efe1fba
