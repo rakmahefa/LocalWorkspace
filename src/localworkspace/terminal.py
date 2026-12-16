@@ -200,7 +200,9 @@ class ProcessManager:
 
     def read(self, pid: str, everything: bool = False) -> str:
         self._prune_exited(keep=pid)
-        mp = self._get(pid)
+        return self._render(self._get(pid), everything)
+
+    def _render(self, mp: ManagedProcess, everything: bool = False) -> str:
         absolute_end = mp.dropped + len(mp.buffer)
         start = mp.dropped if everything else max(mp.read_pos, mp.dropped)
         lost = max(0, mp.dropped - mp.read_pos) if not everything else 0
@@ -226,8 +228,9 @@ class ProcessManager:
         if mp.reader:
             with contextlib.suppress(asyncio.TimeoutError, asyncio.CancelledError):
                 await asyncio.wait_for(asyncio.shield(mp.reader), 2)
-        final = self.read(pid)
-        del self._procs[pid]
+        # On garde `mp` : la fin du lecteur a pu élaguer l'entrée du dictionnaire entre-temps.
+        final = self._render(mp)
+        self._procs.pop(pid, None)
         return final
 
     def list(self) -> str:

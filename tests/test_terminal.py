@@ -82,3 +82,20 @@ def test_process_manager_bounds_retained_exited_processes(root):
         await pm.shutdown()
 
     run(scenario())
+
+
+def test_stop_oldest_process_when_many_exited_are_retained(root):
+    """Régression : la fin du lecteur élaguait l'entrée avant que stop() ne la relise."""
+
+    async def scenario():
+        pm = terminal.ProcessManager(max_retained_exited=16)
+        old = await pm.start(f"{PY} -c \"import time; print('bye', flush=True); time.sleep(300)\"", str(root))
+        for _ in range(17):
+            await pm.start("true", str(root))
+        await asyncio.sleep(1.0)
+        out = await pm.stop(old.id)  # ne doit pas lever ValueError
+        assert "bye" in out
+        assert old.id not in pm._procs
+        assert not old.running
+
+    run(scenario())

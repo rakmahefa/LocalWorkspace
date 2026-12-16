@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import difflib
 import fnmatch
+import json
 import os
 import re
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -18,15 +21,23 @@ IGNORED_DIRS = {
 }  # fmt: skip
 
 
+MAX_LINE_CHARS = 2000  # une ligne plus longue (fichier minifié…) est coupée dans read_file
+
+
 def _is_binary(path: Path) -> bool:
     with path.open("rb") as fh:
         return b"\0" in fh.read(8192)
 
 
 class Workspace:
-    def __init__(self, guard: PathGuard, max_file_bytes: int = 2_000_000):
+    def __init__(
+        self, guard: PathGuard, max_file_bytes: int = 2_000_000,
+        max_output_chars: int = 30_000, search_timeout: float = 20.0,
+    ):  # fmt: skip
         self.guard = guard
         self.max_file_bytes = max_file_bytes
+        self.max_output_chars = max_output_chars
+        self.search_timeout = search_timeout
 
     # ------------------------------------------------------------------ lecture
     def list_directory(
@@ -84,22 +95,41 @@ class Workspace:
             return f"{self.guard.display(file)}: binary file ({file.stat().st_size} bytes), not displayed."
         offset = max(1, offset)
         limit = max(1, min(limit, 10_000))
+        cap = max(self.max_output_chars, 4 * MAX_LINE_CHARS)
         out: list[str] = []
-        more = False
+        used = 0
+        resume: int | None = None  # première ligne non renvoyée, si la sortie est coupée
+        n = 0
         with file.open("r", encoding="utf-8", errors="replace", newline="") as fh:
-            for n, line in enumerate(fh, start=1):
+            while True:
+                raw = fh.readline(MAX_LINE_CHARS + 1)
+                if not raw:
+                    break
+                extra = 0
+                if len(raw) > MAX_LINE_CHARS and not raw.endswith(("\n", "\r")):
+                    while True:  # jette le reste d'une ligne trop longue sans le charger
+                        rest = fh.readline(65536)
+                        extra += len(rest.rstrip("\r\n"))
+                        if not rest or rest.endswith(("\n", "\r")):
+                            break
+                n += 1
                 if n < offset:
                     continue
-                if n >= offset + limit:
-                    more = True
+                line = raw.rstrip("\r\n")
+                if extra or len(line) > MAX_LINE_CHARS:
+                    omitted = len(line) - MAX_LINE_CHARS + extra
+                    line = f"{line[:MAX_LINE_CHARS]} … [line truncated: {omitted} more characters]"
+                item = f"{n:>6}\t{line}" if line_numbers else line
+                if n >= offset + limit or (out and used + len(item) + 1 > cap):
+                    resume = n
                     break
-                line = line.rstrip("\r\n")
-                out.append(f"{n:>6}\t{line}" if line_numbers else line)
+                out.append(item)
+                used += len(item) + 1
         if not out and offset > 1:
             return f"(file has fewer than {offset} lines)"
         text = "\n".join(out)
-        if more:
-            text += f"\n… [more available: offset={offset + limit}]"
+        if resume is not None:
+            text += f"\n… [more available: offset={resume}]"
         return text
 
     # ----------------------------------------------------------------- écriture
@@ -177,9 +207,56 @@ class Workspace:
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
             for name in sorted(filenames):
-                yield Path(dirpath) / name
+                file = Path(dirpath) / name
+                if file.is_symlink() and not self._link_stays_inside(file):
+                    continue  # un lien vers l'extérieur ne doit pas servir à lire hors du workspace
+                yield file
+
+    def _link_stays_inside(self, link: Path) -> bool:
+        try:
+            return self.guard.contains(link.resolve())
+        except (OSError, RuntimeError):  # lien cassé ou boucle
+            return False
 
     def search_text(
+        self, pattern: str, path: str | None = None, glob: str | None = None,
+        ignore_case: bool = False, max_results: int = 100,
+    ) -> str:  # fmt: skip
+        """Recherche par regex, exécutée dans un processus séparé tué au timeout.
+
+        Le module `re` ne relâche jamais le GIL : une regex à retour arrière catastrophique,
+        même lancée dans un thread, gèlerait tout le serveur (tous les clients, tous les outils).
+        """
+        root = self.guard.resolve(path)
+        try:
+            re.compile(pattern, re.IGNORECASE if ignore_case else 0)
+        except re.error as exc:
+            raise ValueError(f"Invalid regular expression: {exc}") from None
+        request = {
+            "roots": [str(r) for r in self.guard.roots], "max_file_bytes": self.max_file_bytes,
+            "pattern": pattern, "path": str(root), "glob": glob,
+            "ignore_case": ignore_case, "max_results": max_results,
+        }  # fmt: skip
+        try:
+            done = subprocess.run(
+                [sys.executable, "-m", "localworkspace._searchproc"],
+                input=json.dumps(request).encode(), capture_output=True, timeout=self.search_timeout,
+            )  # fmt: skip
+        except subprocess.TimeoutExpired:
+            raise ValueError(
+                f"search_text exceeded {self.search_timeout:.0f}s and was stopped: the regular "
+                "expression is probably too expensive (catastrophic backtracking) or the search "
+                "too broad. Simplify the pattern or narrow path/glob."
+            ) from None
+        if done.returncode != 0:
+            raise RuntimeError(f"search worker failed: {done.stderr.decode(errors='replace')[-300:]}")
+        reply = json.loads(done.stdout.decode("utf-8"))
+        if "error" in reply:
+            kind = {"PermissionError": PermissionError, "ValueError": ValueError}.get(reply["error"], RuntimeError)
+            raise kind(reply["message"])
+        return reply["ok"]
+
+    def search_text_inprocess(
         self, pattern: str, path: str | None = None, glob: str | None = None,
         ignore_case: bool = False, max_results: int = 100,
     ) -> str:  # fmt: skip

@@ -50,7 +50,7 @@ def _annotations(read_only: bool, destructive: bool = False, idempotent: bool = 
 
 def build_server(cfg: Config):
     guard = PathGuard(cfg.roots)
-    ws = Workspace(guard, cfg.max_file_bytes)
+    ws = Workspace(guard, cfg.max_file_bytes, cfg.max_output_chars)
     procs = terminal.ProcessManager(cfg.max_output_chars)
     file_write_lock = asyncio.Lock()
 
