@@ -153,7 +153,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = WorkspaceRoot::new(dir.path()).unwrap();
         assert!(matches!(root.resolve_destination(Path::new("../escape")), Err(EngineError::InvalidWorkspacePath(_))));
-        assert!(matches!(root.resolve_existing(Path::new("/tmp")), Err(EngineError::OutsideWorkspace(_))));
+        let outside = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            root.resolve_existing(outside.path()),
+            Err(EngineError::OutsideWorkspace(_))
+        ));
     }
 
     #[cfg(unix)]
@@ -175,7 +179,9 @@ mod tests {
         let root = WorkspaceRoot::new(dir.path()).unwrap();
         fs::create_dir(dir.path().join("nested")).unwrap();
         let target = root.resolve_destination(Path::new("new/nested/file.txt")).unwrap();
-        assert_eq!(target.absolute(), dir.path().join("new/nested/file.txt"));
+        assert_eq!(target.relative(), Path::new("new/nested/file.txt"));
+        assert!(target.absolute().starts_with(root.path()));
+        assert!(target.absolute().ends_with(Path::new("new/nested/file.txt")));
     }
 
     #[test]
