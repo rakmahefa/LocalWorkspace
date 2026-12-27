@@ -4,6 +4,7 @@ pub mod engine;
 pub mod error;
 pub mod model;
 pub mod mcp;
+pub mod tunnel;
 
 pub use engine::WorkspaceEngine;
 pub use error::{EngineError, Result};
