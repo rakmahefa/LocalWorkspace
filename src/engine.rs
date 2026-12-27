@@ -1,5 +1,5 @@
 use base64::Engine as _;
-use crate::{EngineError, FileEntry, EntryKind, ListResult, ReadResult, Result, SearchMatch, SearchResult, WorkspacePolicy, WorkspaceRoot};
+use crate::{EngineError, FileEntry, EntryKind, ListResult, ReadResult, Result, SearchMatch, SearchResult, WorkspacePolicy, WorkspaceRoot, WorkspacePath};
 use ignore::WalkBuilder;
 use regex::Regex;
 const MAX_SINGLE_READ_BYTES: u64 = 4 * 1024 * 1024;
