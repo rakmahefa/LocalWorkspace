@@ -313,4 +313,33 @@ mod tests {
         assert_eq!(got.matches.len(), 2);
         assert_eq!(got.matches[1].line_number, 2);
     }
+
+    #[test]
+    fn line_reads_preserve_bytes_and_report_utf8_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("lines.bin"), [b'a', b'\\n', 0xff, b'\\n', b'z']).unwrap();
+        let engine = WorkspaceEngine::new(dir.path(), 1024).unwrap();
+        let got = engine.read_lines(Path::new("lines.bin"), 2, 2, None).unwrap();
+        assert_eq!(got.total_lines, 3);
+        assert_eq!(got.lines.len(), 2);
+        assert_eq!(got.lines[0].bytes, vec![0xff, b'\\n']);
+        assert_eq!(got.lines[0].utf8_error_offset, Some(0));
+        assert_eq!(got.lines[1].text.as_deref(), Some("z"));
+    }
+
+    #[test]
+    fn multi_file_reads_obey_a_shared_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.txt"), b"abcd").unwrap();
+        fs::write(dir.path().join("b.txt"), b"efgh").unwrap();
+        let engine = WorkspaceEngine::new(dir.path(), 1024).unwrap();
+        let paths = vec![PathBuf::from("a.txt"), PathBuf::from("b.txt")];
+        let got = engine.read_multiple(&paths, 6);
+        assert_eq!(got.total_returned_bytes, 6);
+        assert!(got.budget_exhausted);
+        assert_eq!(got.remaining_paths, 0);
+        assert_eq!(got.items.len(), 2);
+        assert_eq!(got.items[1].result.as_ref().unwrap().bytes, b"ef");
+    }
+
 }
