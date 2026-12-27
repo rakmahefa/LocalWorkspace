@@ -1,4 +1,4 @@
-use crate::WorkspaceEngine;
+use crate::{Capability, WorkspaceEngine, WorkspacePolicy, WorkspaceMetadata};
 use axum::{
     body::Body,
     extract::{Request, State},
@@ -30,9 +30,11 @@ pub struct LocalWorkspaceServer {
 
 impl LocalWorkspaceServer {
     pub fn new(root: PathBuf, max_read_bytes: u64) -> crate::Result<Self> {
-        Ok(Self {
-            engine: Arc::new(WorkspaceEngine::new(root, max_read_bytes)?),
-        })
+        Self::with_policy(root, max_read_bytes, WorkspacePolicy::read_only())
+    }
+
+    pub fn with_policy(root: PathBuf, max_read_bytes: u64, policy: WorkspacePolicy) -> crate::Result<Self> {
+        Ok(Self { engine: Arc::new(WorkspaceEngine::with_policy(root, max_read_bytes, policy)?) })
     }
 }
 
@@ -59,6 +61,12 @@ pub struct ListFilesArgs {
     pub path: Option<String>,
     /// Maximum number of entries to return.
     pub max_entries: usize,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct InspectPathArgs {
+    /// Existing path relative to the configured workspace root.
+    pub path: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -131,7 +139,15 @@ impl LocalWorkspaceServer {
             "product": "full_local_workspace",
             "implementation_stage": "read_only_baseline",
             "root": self.engine.root(),
-            "read_only": true,
+            "read_only": !self.engine.policy().write,
+            "permissions": {
+                "read": self.engine.policy().read,
+                "write": self.engine.policy().write,
+                "delete": self.engine.policy().delete,
+                "execute": self.engine.policy().execute,
+                "git": self.engine.policy().git,
+                "remote_git": self.engine.policy().remote_git
+            },
             "limits": {
                 "max_read_bytes": self.engine.max_read_bytes(),
                 "max_search_file_bytes": self.engine.max_search_file_bytes(),
@@ -140,7 +156,7 @@ impl LocalWorkspaceServer {
                 "max_list_entries": 20_000,
                 "max_search_matches": 5_000
             },
-            "capabilities": ["list_files", "read_bytes", "read_lines", "read_multiple_files", "search_text", "smart_context"],
+            "capabilities": ["workspace_info", "list_files", "inspect_path", "read_bytes", "read_lines", "read_multiple_files", "search_text", "smart_context"],
             "planned_capabilities": ["file_write", "file_edit", "file_patch", "directory_management", "copy_move", "recoverable_delete", "controlled_terminal", "process_management", "git", "resources", "prompts"],
             "read_semantics": {
                 "bytes_are_authoritative": true,
@@ -158,6 +174,16 @@ impl LocalWorkspaceServer {
         let engine = Arc::clone(&self.engine);
         let path = args.path.map(PathBuf::from);
         match tokio::task::spawn_blocking(move || engine.list_files(path.as_deref(), args.max_entries)).await {
+            Ok(Ok(result)) => structured(result),
+            Ok(Err(error)) => tool_error(error),
+            Err(error) => tool_error(error),
+        }
+    }
+
+    #[tool(description = "Inspect metadata for an existing workspace path without reading file contents.")]
+    async fn inspect_path(&self, Parameters(args): Parameters<InspectPathArgs>) -> CallToolResult {
+        let engine = Arc::clone(&self.engine);
+        match tokio::task::spawn_blocking(move || engine.inspect_path(&PathBuf::from(args.path))).await {
             Ok(Ok(result)) => structured(result),
             Ok(Err(error)) => tool_error(error),
             Err(error) => tool_error(error),

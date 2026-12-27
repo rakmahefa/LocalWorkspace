@@ -1,5 +1,5 @@
 use base64::Engine as _;
-use crate::{EngineError, FileEntry, EntryKind, ListResult, ReadResult, Result, SearchMatch, SearchResult};
+use crate::{EngineError, FileEntry, EntryKind, ListResult, ReadResult, Result, SearchMatch, SearchResult, WorkspacePolicy, WorkspaceRoot};
 use ignore::WalkBuilder;
 use regex::Regex;
 const MAX_SINGLE_READ_BYTES: u64 = 4 * 1024 * 1024;
@@ -19,42 +19,60 @@ pub struct WorkspaceEngine {
     root: PathBuf,
     max_read_bytes: u64,
     max_search_file_bytes: u64,
+    policy: WorkspacePolicy,
 }
 
 impl WorkspaceEngine {
     pub fn new(root: impl AsRef<Path>, max_read_bytes: u64) -> Result<Self> {
-        let root = root.as_ref().canonicalize()?;
-        if !root.is_dir() {
-            return Err(EngineError::NotADirectory(root));
-        }
+        Self::with_policy(root, max_read_bytes, WorkspacePolicy::read_only())
+    }
+
+    pub fn with_policy(
+        root: impl AsRef<Path>,
+        max_read_bytes: u64,
+        policy: WorkspacePolicy,
+    ) -> Result<Self> {
+        let workspace = WorkspaceRoot::new(root)?;
         Ok(Self {
-            root,
+            root: workspace.path().to_path_buf(),
             max_read_bytes: max_read_bytes.clamp(1, MAX_SINGLE_READ_BYTES),
             max_search_file_bytes: 4 * 1024 * 1024,
+            policy,
         })
     }
 
     pub fn root(&self) -> &Path { &self.root }
+
+    pub fn policy(&self) -> &WorkspacePolicy { &self.policy }
+
+    pub fn resolve_destination(&self, path: &Path) -> Result<WorkspacePath> {
+        self.policy.require(crate::Capability::Write)?;
+        WorkspaceRoot::from_canonical(self.root.clone()).resolve_destination(path)
+    }
 
     pub fn max_read_bytes(&self) -> u64 { self.max_read_bytes }
 
     pub fn max_search_file_bytes(&self) -> u64 { self.max_search_file_bytes }
 
     pub(crate) fn resolve(&self, path: Option<&Path>) -> Result<PathBuf> {
-        let candidate = match path {
-            Some(p) if p.is_absolute() => p.to_path_buf(),
-            Some(p) => self.root.join(p),
-            None => self.root.clone(),
-        };
-        let resolved = candidate.canonicalize().map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                EngineError::NotFound(candidate.clone())
-            } else { EngineError::Io(e) }
-        })?;
-        if !resolved.starts_with(&self.root) {
-            return Err(EngineError::OutsideWorkspace(resolved));
-        }
-        Ok(resolved)
+        self.policy.require(crate::Capability::Read)?;
+        let workspace = WorkspaceRoot::from_canonical(self.root.clone());
+        workspace.resolve_existing(path.unwrap_or(Path::new(".")))
+    }
+
+    pub fn inspect_path(&self, path: &Path) -> Result<crate::WorkspaceMetadata> {
+        let resolved = self.resolve(Some(path))?;
+        let metadata = std::fs::metadata(&resolved)?;
+        let modified_unix_seconds = metadata.modified().ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_secs());
+        Ok(crate::WorkspaceMetadata {
+            path: resolved.strip_prefix(&self.root).unwrap_or(&resolved).to_path_buf(),
+            kind: if metadata.is_dir() { EntryKind::Directory } else { EntryKind::File },
+            size_bytes: if metadata.is_file() { Some(metadata.len()) } else { None },
+            modified_unix_seconds,
+            readonly: metadata.permissions().readonly(),
+        })
     }
 
     pub fn list_files(&self, path: Option<&Path>, max_entries: usize) -> Result<ListResult> {

@@ -18,6 +18,10 @@ pub enum EngineError {
     InvalidUtf8 { valid_up_to: usize },
     #[error("invalid regular expression: {0}")]
     InvalidPattern(String),
+    #[error("workspace capability is disabled: {0}")]
+    PermissionDenied(&'static str),
+    #[error("invalid workspace-relative path: {0}")]
+    InvalidWorkspacePath(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

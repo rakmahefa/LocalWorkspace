@@ -42,6 +42,8 @@ The following defaults are adopted for implementation:
 **Definition of done:** README and MCP metadata identify the product direction and the current implemented stage without advertising future tools. CI passes.
 
 ### Phase 1 — Workspace core, path model, and permissions
+
+**Implementation note:** the initial path abstraction rejects parent traversal, canonicalizes existing ancestors, and checks the canonical path against the root. Standard-library path checks do not eliminate TOCTOU races; mutation implementations must use handle-relative/no-follow primitives or equivalent platform-specific protections before claiming race-free confinement.
 - Introduce a dedicated workspace root/path abstraction for existing and not-yet-existing destinations.
 - Add explicit capability policy and configuration plumbing.
 - Enforce root confinement and symlink/reparse-point protections for read and future mutation paths.

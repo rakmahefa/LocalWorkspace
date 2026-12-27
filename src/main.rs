@@ -1,3 +1,4 @@
+use localworkspace::{WorkspacePolicy};
 use localworkspace::mcp::{serve_http, LocalWorkspaceServer};
 use rmcp::{transport::stdio, ServiceExt};
 use std::{error::Error, net::IpAddr, path::PathBuf};
@@ -10,6 +11,7 @@ struct Arguments {
     transport: String,
     host: IpAddr,
     port: u16,
+    policy: WorkspacePolicy,
 }
 
 fn arguments() -> Result<Arguments, Box<dyn Error>> {
@@ -18,6 +20,7 @@ fn arguments() -> Result<Arguments, Box<dyn Error>> {
     let mut transport = "stdio".to_owned();
     let mut host: IpAddr = "127.0.0.1".parse()?;
     let mut port = 8765;
+    let mut policy = WorkspacePolicy::read_only();
     let mut args = std::env::args_os().skip(1);
 
     while let Some(arg) = args.next() {
@@ -51,6 +54,11 @@ fn arguments() -> Result<Arguments, Box<dyn Error>> {
                     return Err("--port must be between 1 and 65535".into());
                 }
             }
+            "--allow-write" => policy.write = true,
+            "--allow-delete" => policy.delete = true,
+            "--allow-exec" => policy.execute = true,
+            "--allow-git" => policy.git = true,
+            "--allow-remote-git" => { policy.git = true; policy.remote_git = true; },
             "--version" | "-V" => {
                 println!("localworkspace {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
@@ -62,13 +70,13 @@ fn arguments() -> Result<Arguments, Box<dyn Error>> {
             unknown => return Err(format!("unknown argument: {unknown}").into()),
         }
     }
-    Ok(Arguments { root, max_read_bytes, transport, host, port })
+    Ok(Arguments { root, max_read_bytes, transport, host, port, policy })
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args = arguments()?;
-    let server = LocalWorkspaceServer::new(args.root, args.max_read_bytes)?;
+    let server = LocalWorkspaceServer::with_policy(args.root, args.max_read_bytes, args.policy)?;
     match args.transport.as_str() {
         "stdio" => {
             let service = server.serve(stdio()).await?;

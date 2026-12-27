@@ -83,3 +83,12 @@ pub struct ReadBatchResult {
     pub budget_exhausted: bool,
     pub remaining_paths: usize,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WorkspaceMetadata {
+    pub path: PathBuf,
+    pub kind: EntryKind,
+    pub size_bytes: Option<u64>,
+    pub modified_unix_seconds: Option<u64>,
+    pub readonly: bool,
+}
