@@ -130,59 +130,78 @@ impl WorkspaceEngine {
         if !file_path.is_file() {
             return Err(EngineError::NotAFile(file_path));
         }
-        let metadata = std::fs::metadata(&file_path)?;
-        if metadata.len() > self.max_search_file_bytes {
-            return Err(EngineError::TooLarge {
-                size: metadata.len(),
-                limit: self.max_search_file_bytes,
-            });
+        // Scan in chunks: even a single very long line cannot grow memory
+        // beyond the output budget. Count all lines for the existing API.
+        const MAX_LINE_SCAN_BYTES: u64 = 64 * 1024 * 1024;
+        use std::io::BufRead as _;
+        let file = File::open(&file_path)?;
+        let size = file.metadata()?.len();
+        if size > MAX_LINE_SCAN_BYTES {
+            return Err(EngineError::TooLarge { size, limit: MAX_LINE_SCAN_BYTES });
         }
-        let data = std::fs::read(&file_path)?;
-        let total_bytes = data.len() as u64;
-        let all_lines: Vec<&[u8]> = data.split_inclusive(|byte| *byte == b'\n').collect();
-        let total_lines = all_lines.len() as u64;
+        let mut reader = std::io::BufReader::new(file.take(MAX_LINE_SCAN_BYTES + 1));
         let start_line = start_line.max(1);
         let byte_budget = max_bytes.unwrap_or(self.max_read_bytes).min(self.max_read_bytes);
         let mut used = 0u64;
-        let mut byte_offset = 0u64;
+        let mut total_bytes = 0u64;
+        let mut total_lines = 0u64;
+        let mut line_offset = 0u64;
+        let mut line_len = 0u64;
+        let mut selected = Vec::new();
         let mut lines = Vec::new();
         let mut next_line = None;
         let mut truncated = false;
 
-        for (index, raw_line) in all_lines.iter().enumerate() {
-            let line_number = index as u64 + 1;
-            if line_number < start_line {
-                byte_offset += raw_line.len() as u64;
-                continue;
-            }
-            if lines.len() >= max_lines || used >= byte_budget {
-                next_line = Some(line_number);
-                truncated = true;
-                break;
-            }
-            let remaining = byte_budget - used;
-            let returned = raw_line.len().min(remaining as usize);
-            let bytes = raw_line[..returned].to_vec();
-            let line_truncated = returned < raw_line.len();
-            let (text, utf8_error_offset) = match std::str::from_utf8(&bytes) {
-                Ok(value) => (Some(value.to_owned()), None),
-                Err(error) => (None, Some(error.valid_up_to())),
+        loop {
+            let buf = reader.fill_buf()?;
+            let eof = buf.is_empty();
+            if eof && line_len == 0 { break; }
+            let count = if eof { 0 } else {
+                buf.iter().position(|&b| b == b'\n').map_or(buf.len(), |i| i + 1)
             };
-            lines.push(crate::LineRecord {
-                line_number,
-                byte_offset,
-                bytes_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
-                text,
-                utf8_error_offset,
-                truncated: line_truncated,
-            });
-            used += returned as u64;
-            byte_offset += raw_line.len() as u64;
-            if line_truncated {
-                next_line = Some(line_number);
-                truncated = true;
-                break;
+            let ended = eof || (count > 0 && buf[count - 1] == b'\n');
+            let number = total_lines + 1;
+            let eligible = number >= start_line && next_line.is_none()
+                && lines.len() < max_lines && used < byte_budget;
+            if eligible {
+                let take = count.min((byte_budget - used) as usize);
+                selected.extend_from_slice(&buf[..take]);
+                used += take as u64;
             }
+            line_len += count as u64;
+            total_bytes += count as u64;
+            if total_bytes > MAX_LINE_SCAN_BYTES {
+                return Err(EngineError::TooLarge { size: total_bytes, limit: MAX_LINE_SCAN_BYTES });
+            }
+            reader.consume(count);
+            if !ended { continue; }
+            total_lines += 1;
+            if number >= start_line && next_line.is_none() {
+                if selected.is_empty() {
+                    next_line = Some(number);
+                    truncated = true;
+                } else {
+                    let partial = (selected.len() as u64) < line_len;
+                    let (text, utf8_error_offset) = match std::str::from_utf8(&selected) {
+                        Ok(value) => (Some(value.to_owned()), None),
+                        Err(error) => (None, Some(error.valid_up_to())),
+                    };
+                    lines.push(crate::LineRecord {
+                        line_number: number,
+                        byte_offset: line_offset,
+                        bytes_base64: base64::engine::general_purpose::STANDARD.encode(&selected),
+                        text, utf8_error_offset, truncated: partial,
+                    });
+                    if partial {
+                        next_line = Some(number);
+                        truncated = true;
+                    }
+                }
+            }
+            selected.clear();
+            line_offset = total_bytes;
+            line_len = 0;
+            if eof { break; }
         }
 
         let relative = file_path.strip_prefix(&self.root).unwrap_or(&file_path).to_path_buf();
@@ -345,6 +364,23 @@ mod tests {
         assert_eq!(got.lines[0].bytes_base64, "/wo=");
         assert_eq!(got.lines[0].utf8_error_offset, Some(0));
         assert_eq!(got.lines[1].text.as_deref(), Some("z"));
+    }
+
+    #[test]
+    fn line_reads_stream_large_lines_and_count_to_eof() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("large.txt"), format!("{}\nlast", "x".repeat(5 * 1024 * 1024))).unwrap();
+        let engine = WorkspaceEngine::new(dir.path(), 8).unwrap();
+        let got = engine.read_lines(Path::new("large.txt"), 1, 2, None).unwrap();
+        assert_eq!(got.total_lines, 2);
+        assert_eq!(got.total_bytes, 5 * 1024 * 1024 + 5);
+        assert_eq!(got.lines[0].text.as_deref(), Some("xxxxxxxx"));
+        assert!(got.lines[0].truncated);
+        assert_eq!(got.next_line, Some(1));
+        let last = engine.read_lines(Path::new("large.txt"), 2, 1, None).unwrap();
+        assert_eq!(last.lines[0].text.as_deref(), Some("last"));
+        assert_eq!(last.lines[0].byte_offset, 5 * 1024 * 1024 + 1);
+        assert!(!last.truncated);
     }
 
     #[test]

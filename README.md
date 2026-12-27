@@ -25,7 +25,7 @@ The server supports MCP stdio and authenticated Streamable HTTP transports. The 
 - `workspace_info`: configured root and read semantics.
 - `list_files`: file entries with type, size and explicit truncation status.
 - `read_bytes`: exact byte ranges with optional UTF-8 text and decode-error offsets.
-- `read_lines`: one-based line windows with a byte budget and per-line UTF-8 status.
+- `read_lines`: streaming one-based line windows with a byte budget and per-line UTF-8 status. Scans files up to 64 MiB to report total lines; oversized lines are returned as bounded prefixes with a truncation flag.
 - `read_multiple_files`: multiple files under a shared byte budget; per-file errors remain visible.
 - `search_text`: regex matches and counts for scanned, non-UTF-8 and oversized files.
 - `smart_context`: literal or whole-identifier search with bounded surrounding lines and a shared byte budget. Results are lexical, not a semantic symbol graph; overlapping excerpts are merged. A file or directory can be selected; when the budget is tight, the first matching line in each merged excerpt takes priority. No persistent index is created.
