@@ -98,6 +98,14 @@ impl LocalWorkspaceServer {
             "name": "LocalWorkspace",
             "root": self.engine.root(),
             "read_only": true,
+            "limits": {
+                "max_read_bytes": self.engine.max_read_bytes(),
+                "max_search_file_bytes": self.engine.max_search_file_bytes(),
+                "max_batch_bytes": 4 * 1024 * 1024,
+                "max_batch_paths": 64,
+                "max_list_entries": 20_000,
+                "max_search_matches": 5_000
+            },
             "capabilities": ["list_files", "read_bytes", "search_text"],
             "read_semantics": {
                 "bytes_are_authoritative": true,
