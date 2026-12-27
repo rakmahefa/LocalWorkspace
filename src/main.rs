@@ -64,7 +64,7 @@ fn arguments() -> Result<Arguments, Box<dyn Error>> {
                 std::process::exit(0);
             }
             "--help" | "-h" => {
-                println!("LocalWorkspace MCP server\n\nUSAGE:\n  localworkspace [--root DIR] [--max-read-bytes N] [--transport stdio|http] [--host IP] [--port N]\n\nHTTP mode requires LOCALWORKSPACE_TOKEN (at least 32 bytes). Standard output is reserved for MCP stdio protocol messages.");
+                println!("LocalWorkspace MCP server\n\nUSAGE:\n  localworkspace [--root DIR] [--max-read-bytes N] [--transport stdio|http] [--host IP] [--port N] [permissions]\n\nPERMISSIONS (independent opt-ins):\n  --allow-write       Enable workspace write capability\n  --allow-delete      Enable workspace delete capability\n  --allow-exec        Enable controlled execution capability\n  --allow-git         Enable Git capability\n  --allow-remote-git  Enable Git and remote Git capability\n\nHTTP mode requires LOCALWORKSPACE_TOKEN (at least 32 bytes). Standard output is reserved for MCP stdio protocol messages.");
                 std::process::exit(0);
             }
             unknown => return Err(format!("unknown argument: {unknown}").into()),

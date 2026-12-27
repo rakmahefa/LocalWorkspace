@@ -98,6 +98,10 @@ impl WorkspaceRoot {
         let mut missing = Vec::new();
         for component in relative.components() {
             let Component::Normal(part) = component else { continue };
+            if !missing.is_empty() {
+                missing.push(part.to_os_string());
+                continue;
+            }
             let candidate = ancestor.join(part);
             match std::fs::symlink_metadata(&candidate) {
                 Ok(_) => {
@@ -110,8 +114,8 @@ impl WorkspaceRoot {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => missing.push(part.to_os_string()),
                 Err(error) => return Err(EngineError::Io(error)),
             }
-            if !missing.is_empty() { 
-                // Once a component is missing, the rest is a lexical suffix.
+            if !missing.is_empty() {
+                // Remaining components are appended lexically after the first missing parent.
                 continue;
             }
         }
@@ -163,6 +167,15 @@ mod tests {
         let root = WorkspaceRoot::new(dir.path()).unwrap();
         assert!(matches!(root.resolve_existing(Path::new("escape/secret")), Err(EngineError::OutsideWorkspace(_))));
         assert!(matches!(root.resolve_destination(Path::new("escape/new.txt")), Err(EngineError::OutsideWorkspace(_))));
+    }
+
+    #[test]
+    fn resolves_missing_suffix_without_consulting_sibling_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = WorkspaceRoot::new(dir.path()).unwrap();
+        fs::create_dir(dir.path().join("nested")).unwrap();
+        let target = root.resolve_destination(Path::new("new/nested/file.txt")).unwrap();
+        assert_eq!(target.absolute(), dir.path().join("new/nested/file.txt"));
     }
 
     #[test]

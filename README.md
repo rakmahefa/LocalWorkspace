@@ -22,6 +22,7 @@ The current MCP server exposes these tools:
 | Tool | Purpose |
 | --- | --- |
 | `workspace_info` | Describe the configured root, active capabilities, and limits. |
+| `inspect_path` | Inspect file/directory metadata without reading contents. |
 | `list_files` | List files and directories with entry type, size, and truncation status. |
 | `read_bytes` | Read an exact byte range; return base64 bytes and UTF-8 text when valid. |
 | `read_lines` | Read a one-based line window with byte offsets and an explicit byte budget. |
@@ -36,6 +37,7 @@ The current MCP server exposes these tools:
 - **Budgets are enforced.** The default per-read limit is 256 KiB. A single read is capped at 4 MiB; batch reads share a 4 MiB budget and accept at most 64 paths. Directory listings and search results are also bounded.
 - **Search is transparent.** Regex search reports scanned, non-UTF-8, and oversized files. Smart context uses deterministic lexical relevance signals, not semantic code intelligence.
 - **No persistent index is required.** The engine traverses the workspace on demand.
+- **Workspace policy is explicit.** Read is enabled by default; write, delete, execution, Git, and remote Git are independent opt-ins. The CLI accepts `--allow-write`, `--allow-delete`, `--allow-exec`, `--allow-git`, and `--allow-remote-git`.
 
 ## Target capabilities
 
@@ -168,7 +170,8 @@ ROADMAP.md             Product scope, phases, and security invariants
 ## Current limitations
 
 - The current release is a read-only baseline; mutation tools are not implemented yet.
-- The configured root is canonicalized, and traversal does not follow symlinks. A stronger race-resistant path layer is a prerequisite for safe mutations.
+- The configured root is canonicalized. Existing paths are canonicalized and checked against it; parent traversal is rejected. Destination resolution can represent missing path components and checks the nearest existing ancestors.
+- **Important security boundary:** standard-library canonicalization and path checks do not eliminate time-of-check/time-of-use races. Phase 2+ mutations must use handle-relative/no-follow OS primitives (or an equivalent platform-specific design) before claiming race-resistant confinement.
 - Smart context is lexical and deterministic, not a semantic code graph or vector search.
 - The Cloudflare module wraps the separately installed `cloudflared` executable; it does not embed the binary, configure an account, or start the MCP server.
 - CI currently validates Linux and Windows; macOS support is not claimed.

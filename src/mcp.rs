@@ -1,4 +1,4 @@
-use crate::{Capability, WorkspaceEngine, WorkspacePolicy, WorkspaceMetadata};
+use crate::{WorkspaceEngine, WorkspacePolicy};
 use axum::{
     body::Body,
     extract::{Request, State},
