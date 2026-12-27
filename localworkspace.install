@@ -1,0 +1,11 @@
+pre_remove() {
+    # The package installs no daemon or mutable user state.
+    # Keep this hook explicit so future service shutdown can be added safely.
+    echo "localworkspace: preparing package removal (no background service is managed)."
+}
+
+post_remove() {
+    # Never remove user workspaces, configuration, credentials, or caches here.
+    # Pacman already removes the package-owned executable and documentation.
+    echo "localworkspace: package removed; user data has been preserved."
+}
