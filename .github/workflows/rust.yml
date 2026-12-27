@@ -24,6 +24,6 @@ jobs:
       - name: Validate Rust formatting
         run: cargo fmt --all
       - name: Check
-        run: cargo check --all-targets
+        run: cargo check --all-targets --verbose
       - name: Test
         run: cargo test --all-targets
