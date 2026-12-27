@@ -2,7 +2,7 @@
 name = "localworkspace"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "A fast, lossless local workspace engine for AI assistants"
 license = "MIT"
 repository = "https://github.com/rakmahefa/LocalWorkspace"
@@ -21,6 +21,8 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+rmcp = { version = "3", default-features = false, features = ["macros", "schemars", "server", "transport-io"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std"] }
 
 [dev-dependencies]
 tempfile = "3"
