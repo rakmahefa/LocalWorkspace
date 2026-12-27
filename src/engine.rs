@@ -219,11 +219,12 @@ impl WorkspaceEngine {
             }
         }
 
+        let last_item_truncated = items.last().and_then(|item| item.result.as_ref()).is_some_and(|read| read.truncated);
         crate::ReadBatchResult {
             items,
             total_returned_bytes,
             budget_bytes,
-            budget_exhausted: remaining == 0 && remaining_paths > 0,
+            budget_exhausted: remaining == 0 && (remaining_paths > 0 || last_item_truncated),
             remaining_paths,
         }
     }
