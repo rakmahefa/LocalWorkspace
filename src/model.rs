@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct FileEntry {
+pub struct ListResult {\n    pub entries: Vec<FileEntry>,\n    pub truncated: bool,\n}\n\n#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]\npub struct FileEntry {
     pub path: PathBuf,
     pub kind: EntryKind,
     pub size_bytes: Option<u64>,
@@ -35,6 +35,6 @@ pub struct SearchMatch {
 pub struct SearchResult {
     pub matches: Vec<SearchMatch>,
     pub files_scanned: u64,
-    pub non_utf8_files: u64,
+    pub non_utf8_files: u64,\n    pub oversized_files: u64,
     pub matches_truncated: bool,
 }
