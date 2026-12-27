@@ -1,4 +1,18 @@
-use crate::{WorkspaceEngine};
+use crate::WorkspaceEngine;
+use axum::{
+    body::Body,
+    extract::{Request, State},
+    http::{header::AUTHORIZATION, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::get,
+    Router,
+};
+use rmcp::transport::streamable_http_server::{
+    StreamableHttpServerConfig, StreamableHttpService,
+    session::local::LocalSessionManager,
+};
+use subtle::ConstantTimeEq;
 use rmcp::{
     handler::server::wrapper::Parameters,
     model::CallToolResult,
@@ -188,4 +202,50 @@ impl LocalWorkspaceServer {
         }
     }
 
+}
+
+async fn require_bearer(
+    State(expected): State<Arc<str>>,
+    request: Request<Body>,
+    next: Next,
+) -> Response {
+    let supplied = request.headers()
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "));
+    let authorized = supplied.is_some_and(|value| {
+        value.len() == expected.len()
+            && bool::from(value.as_bytes().ct_eq(expected.as_bytes()))
+    });
+    if !authorized {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    next.run(request).await
+}
+
+/// Serve the same tool handler over authenticated MCP Streamable HTTP.
+pub async fn serve_http(
+    server: LocalWorkspaceServer,
+    host: std::net::IpAddr,
+    port: u16,
+    token: String,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let config = StreamableHttpServerConfig::default()
+        .with_legacy_session_mode(false)
+        .with_json_response(true);
+    let service = StreamableHttpService::new(
+        move || Ok(server.clone()),
+        LocalSessionManager::default().into(),
+        config,
+    );
+    let protected_mcp = Router::new()
+        .route_service("/mcp", service)
+        .route_layer(middleware::from_fn_with_state(Arc::<str>::from(token), require_bearer));
+    let app = Router::new()
+        .route("/health", get(|| async { "ok" }))
+        .merge(protected_mcp);
+    let listener = tokio::net::TcpListener::bind((host, port)).await?;
+    eprintln!("LocalWorkspace MCP HTTP listening on http://{host}:{port}/mcp");
+    axum::serve(listener, app).await?;
+    Ok(())
 }
