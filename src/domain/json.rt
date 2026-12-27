@@ -1,0 +1,34 @@
+//! JSON values for the protocol boundary.
+//! A parsed value is not a substitute for the original bytes.
+//! The parser and encoder are not implemented yet.
+
+pub enum JsonValue<'a> {
+    Null,
+    Bool(bool),
+    Number(JsonNumber<'a>),
+    String(JsonString<'a>),
+    Array(Vec<JsonValue<'a>>),
+    Object(Vec<JsonMember<'a>>),
+}
+
+/// Preserve the numeric lexeme instead of converting to floating point.
+pub struct JsonNumber<'a> {
+    pub lexeme: &'a [u8],
+}
+
+/// Decoded UTF-8 bytes; validation belongs to the parser.
+pub struct JsonString<'a> {
+    pub utf8: &'a [u8],
+}
+
+/// An ordered member list preserves duplicate keys if present.
+pub struct JsonMember<'a> {
+    pub key: JsonString<'a>,
+    pub value: JsonValue<'a>,
+}
+
+/// The source remains available even when parsing succeeds or fails.
+pub enum JsonDecode<'a> {
+    Parsed { source: &'a [u8], value: JsonValue<'a> },
+    Invalid { source: &'a [u8], error_offset: usize },
+}
