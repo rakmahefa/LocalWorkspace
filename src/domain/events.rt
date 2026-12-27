@@ -1,0 +1,18 @@
+//! Transport-independent event vocabulary. Payloads remain raw bytes.
+//! A missing range is distinct from an empty chunk or end of stream.
+
+pub enum Stream {
+    Stdout,
+    Stderr,
+}
+
+pub enum ProcessState {
+    Running,
+    Exited(i32),
+}
+
+pub enum StreamEvent<'a> {
+    Data { stream: Stream, offset: usize, bytes: &'a [u8] },
+    Gap { stream: Stream, start: usize, end: usize },
+    End { stream: Stream, offset: usize },
+}

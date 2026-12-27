@@ -1,0 +1,36 @@
+//! Byte-oriented domain values. No decoding or presentation occurs here.
+
+pub struct BytePage<'a> {
+    pub bytes: &'a [u8],
+    pub offset: usize,
+    pub total_bytes: usize,
+    pub next_offset: Option<usize>,
+}
+
+pub enum PageResult<'a> {
+    Page(BytePage<'a>),
+    InvalidOffset,
+    ZeroLimit,
+}
+
+/// Slice an in-memory byte sequence. Offsets and limits are in bytes.
+/// An offset equal to the length returns an empty final page.
+/// A zero limit is rejected so that a continuation always makes progress.
+pub fn page<'a>(input: &'a [u8], offset: usize, limit: usize) -> PageResult<'a> {
+    if limit == 0 {
+        return PageResult::ZeroLimit;
+    }
+    let total = input.len();
+    if offset > total {
+        return PageResult::InvalidOffset;
+    }
+    let (_, remaining) = input.split_at(offset);
+    let count = if limit < remaining.len() { limit } else { remaining.len() };
+    let (bytes, rest) = remaining.split_at(count);
+    let next_offset = if rest.len() == 0 {
+        None
+    } else {
+        Some(total - rest.len())
+    };
+    PageResult::Page(BytePage { bytes, offset, total_bytes: total, next_offset })
+}
