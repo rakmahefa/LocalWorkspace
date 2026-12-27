@@ -105,6 +105,129 @@ impl WorkspaceEngine {
         })
     }
 
+
+    /// Read a bounded line window while preserving the exact bytes of each line.
+    pub fn read_lines(
+        &self,
+        path: &Path,
+        start_line: u64,
+        max_lines: usize,
+        max_bytes: Option<u64>,
+    ) -> Result<crate::LineReadResult> {
+        let file_path = self.resolve(Some(path))?;
+        if !file_path.is_file() {
+            return Err(EngineError::NotAFile(file_path));
+        }
+        let metadata = std::fs::metadata(&file_path)?;
+        if metadata.len() > self.max_search_file_bytes {
+            return Err(EngineError::TooLarge {
+                size: metadata.len(),
+                limit: self.max_search_file_bytes,
+            });
+        }
+        let data = std::fs::read(&file_path)?;
+        let total_bytes = data.len() as u64;
+        let all_lines: Vec<&[u8]> = data.split_inclusive(|byte| *byte == b'\\n').collect();
+        let total_lines = all_lines.len() as u64;
+        let start_line = start_line.max(1);
+        let byte_budget = max_bytes.unwrap_or(self.max_read_bytes).min(self.max_read_bytes);
+        let mut used = 0u64;
+        let mut byte_offset = 0u64;
+        let mut lines = Vec::new();
+        let mut next_line = None;
+        let mut truncated = false;
+
+        for (index, raw_line) in all_lines.iter().enumerate() {
+            let line_number = index as u64 + 1;
+            if line_number < start_line {
+                byte_offset += raw_line.len() as u64;
+                continue;
+            }
+            if lines.len() >= max_lines || used >= byte_budget {
+                next_line = Some(line_number);
+                truncated = true;
+                break;
+            }
+            let remaining = byte_budget - used;
+            let returned = raw_line.len().min(remaining as usize);
+            let bytes = raw_line[..returned].to_vec();
+            let line_truncated = returned < raw_line.len();
+            let (text, utf8_error_offset) = match std::str::from_utf8(&bytes) {
+                Ok(value) => (Some(value.to_owned()), None),
+                Err(error) => (None, Some(error.valid_up_to())),
+            };
+            lines.push(crate::LineRecord {
+                line_number,
+                byte_offset,
+                bytes,
+                text,
+                utf8_error_offset,
+                truncated: line_truncated,
+            });
+            used += returned as u64;
+            byte_offset += raw_line.len() as u64;
+            if line_truncated {
+                next_line = Some(line_number);
+                truncated = true;
+                break;
+            }
+        }
+
+        let relative = file_path.strip_prefix(&self.root).unwrap_or(&file_path).to_path_buf();
+        Ok(crate::LineReadResult {
+            path: relative,
+            total_bytes,
+            total_lines,
+            lines,
+            next_line,
+            truncated,
+        })
+    }
+
+    /// Read several files under one shared byte budget; individual failures remain visible.
+    pub fn read_multiple(
+        &self,
+        paths: &[PathBuf],
+        budget_bytes: u64,
+    ) -> crate::ReadBatchResult {
+        let mut items = Vec::new();
+        let mut remaining = budget_bytes;
+        let mut total_returned_bytes = 0u64;
+        let mut remaining_paths = 0usize;
+
+        for (index, path) in paths.iter().enumerate() {
+            if remaining == 0 {
+                remaining_paths = paths.len() - index;
+                break;
+            }
+            match self.read_bytes(path, 0, Some(remaining)) {
+                Ok(result) => {
+                    let returned = result.returned_bytes as u64;
+                    remaining = remaining.saturating_sub(returned);
+                    total_returned_bytes += returned;
+                    items.push(crate::ReadBatchItem {
+                        requested_path: path.clone(),
+                        result: Some(result),
+                        error: None,
+                    });
+                }
+                Err(error) => items.push(crate::ReadBatchItem {
+                    requested_path: path.clone(),
+                    result: None,
+                    error: Some(error.to_string()),
+                }),
+            }
+        }
+
+        crate::ReadBatchResult {
+            items,
+            total_returned_bytes,
+            budget_bytes,
+            budget_exhausted: remaining == 0 && remaining_paths > 0,
+            remaining_paths,
+        }
+    }
+
     pub fn search_text(
         &self, pattern: &str, path: Option<&Path>, case_insensitive: bool, max_matches: usize,
     ) -> Result<SearchResult> {
