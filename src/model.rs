@@ -19,11 +19,8 @@ pub struct ReadResult {
     pub total_bytes: u64,
     pub returned_bytes: usize,
     pub truncated: bool,
-    /// Exact bytes; JSON serialization represents these as an integer array.
     pub bytes: Vec<u8>,
-    /// Present only when the returned byte range is valid UTF-8.
     pub text: Option<String>,
-    /// UTF-8 decoding failure is explicit; bytes are still preserved.
     pub utf8_error_offset: Option<usize>,
 }
 
@@ -38,5 +35,6 @@ pub struct SearchMatch {
 pub struct SearchResult {
     pub matches: Vec<SearchMatch>,
     pub files_scanned: u64,
+    pub non_utf8_files: u64,
     pub matches_truncated: bool,
 }
