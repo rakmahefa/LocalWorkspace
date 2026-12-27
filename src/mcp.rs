@@ -69,6 +69,27 @@ pub struct SearchTextArgs {
     pub max_matches: usize,
 }
 
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ReadLinesArgs {
+    /// File path relative to the configured workspace root.
+    pub path: String,
+    /// One-based first line to return.
+    pub start_line: u64,
+    /// Maximum number of lines to return.
+    pub max_lines: usize,
+    /// Optional byte budget for this read.
+    pub max_bytes: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ReadMultipleArgs {
+    /// File paths relative to the configured workspace root.
+    pub paths: Vec<String>,
+    /// Shared byte budget across all requested files.
+    pub budget_bytes: u64,
+}
+
 #[tool_router(server_handler)]
 impl LocalWorkspaceServer {
     #[tool(description = "Describe the configured workspace root and active read limits.")]
