@@ -21,6 +21,7 @@ ignore = "0.4"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+schemars = "1"
 thiserror = "2"
 rmcp = { version = "3", default-features = false, features = ["macros", "schemars", "server", "transport-io", "transport-streamable-http-server"] }
 axum = "0.8"

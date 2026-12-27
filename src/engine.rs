@@ -139,7 +139,7 @@ impl WorkspaceEngine {
         }
         let data = std::fs::read(&file_path)?;
         let total_bytes = data.len() as u64;
-        let all_lines: Vec<&[u8]> = data.split_inclusive(|byte| *byte == b'\\n').collect();
+        let all_lines: Vec<&[u8]> = data.split_inclusive(|byte| *byte == b'\n').collect();
         let total_lines = all_lines.len() as u64;
         let start_line = start_line.max(1);
         let byte_budget = max_bytes.unwrap_or(self.max_read_bytes).min(self.max_read_bytes);
@@ -337,12 +337,12 @@ mod tests {
     #[test]
     fn line_reads_preserve_bytes_and_report_utf8_errors() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("lines.bin"), [b'a', b'\\n', 0xff, b'\\n', b'z']).unwrap();
+        fs::write(dir.path().join("lines.bin"), [b'a', b'\n', 0xff, b'\n', b'z']).unwrap();
         let engine = WorkspaceEngine::new(dir.path(), 1024).unwrap();
         let got = engine.read_lines(Path::new("lines.bin"), 2, 2, None).unwrap();
         assert_eq!(got.total_lines, 3);
         assert_eq!(got.lines.len(), 2);
-        assert_eq!(got.lines[0].bytes, vec![0xff, b'\\n']);
+        assert_eq!(got.lines[0].bytes_base64, "/wo=");
         assert_eq!(got.lines[0].utf8_error_offset, Some(0));
         assert_eq!(got.lines[1].text.as_deref(), Some("z"));
     }

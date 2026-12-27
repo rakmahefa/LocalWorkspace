@@ -20,7 +20,7 @@ use rmcp::{
     tool, tool_router,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::{path::PathBuf, sync::Arc};
 
 #[derive(Clone)]

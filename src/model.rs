@@ -50,7 +50,7 @@ pub struct SearchResult {
 pub struct LineRecord {
     pub line_number: u64,
     pub byte_offset: u64,
-    pub bytes: Vec<u8>,
+    pub bytes_base64: String,
     pub text: Option<String>,
     pub utf8_error_offset: Option<usize>,
     pub truncated: bool,
