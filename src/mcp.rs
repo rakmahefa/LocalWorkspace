@@ -151,4 +151,33 @@ impl LocalWorkspaceServer {
             Err(error) => tool_error(error),
         }
     }
+
+    #[tool(description = "Read a one-based line window with a strict byte budget. Each line includes exact bytes and explicit UTF-8 status.")]
+    async fn read_lines(
+        &self,
+        Parameters(args): Parameters<ReadLinesArgs>,
+    ) -> CallToolResult {
+        let engine = Arc::clone(&self.engine);
+        match tokio::task::spawn_blocking(move || {
+            engine.read_lines(&PathBuf::from(args.path), args.start_line, args.max_lines, args.max_bytes)
+        }).await {
+            Ok(Ok(result)) => structured(result),
+            Ok(Err(error)) => tool_error(error),
+            Err(error) => tool_error(error),
+        }
+    }
+
+    #[tool(description = "Read multiple files using one shared byte budget. Per-file failures and unprocessed paths are reported explicitly.")]
+    async fn read_multiple_files(
+        &self,
+        Parameters(args): Parameters<ReadMultipleArgs>,
+    ) -> CallToolResult {
+        let engine = Arc::clone(&self.engine);
+        let paths = args.paths.into_iter().map(PathBuf::from).collect::<Vec<_>>();
+        match tokio::task::spawn_blocking(move || engine.read_multiple(&paths, args.budget_bytes)).await {
+            Ok(result) => structured(result),
+            Err(error) => tool_error(error),
+        }
+    }
+
 }
