@@ -1,3 +1,4 @@
+use base64::Engine as _;
 use crate::{EngineError, FileEntry, EntryKind, ListResult, ReadResult, Result, SearchMatch, SearchResult};
 use ignore::WalkBuilder;
 use regex::Regex;
@@ -112,7 +113,7 @@ impl WorkspaceEngine {
             path: file_path.strip_prefix(&self.root).unwrap_or(&file_path).to_path_buf(),
             offset_bytes, total_bytes, returned_bytes: bytes.len(),
             truncated: offset_bytes + (bytes.len() as u64) < total_bytes,
-            bytes, text, utf8_error_offset,
+            bytes_base64: base64::engine::general_purpose::STANDARD.encode(&bytes), text, utf8_error_offset,
         })
     }
 
@@ -170,7 +171,7 @@ impl WorkspaceEngine {
             lines.push(crate::LineRecord {
                 line_number,
                 byte_offset,
-                bytes,
+                bytes_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
                 text,
                 utf8_error_offset,
                 truncated: line_truncated,
@@ -298,7 +299,7 @@ mod tests {
         fs::write(dir.path().join("raw.bin"), [0x61, 0xff, 0x62]).unwrap();
         let engine = WorkspaceEngine::new(dir.path(), 1024).unwrap();
         let got = engine.read_bytes(Path::new("raw.bin"), 0, None).unwrap();
-        assert_eq!(got.bytes, vec![0x61, 0xff, 0x62]);
+        assert_eq!(got.bytes_base64, "Yf9i");
         assert_eq!(got.text, None);
         assert_eq!(got.utf8_error_offset, Some(1));
         assert!(!got.truncated);
@@ -310,7 +311,7 @@ mod tests {
         fs::write(dir.path().join("large.txt"), b"abcdef").unwrap();
         let engine = WorkspaceEngine::new(dir.path(), 3).unwrap();
         let got = engine.read_bytes(Path::new("large.txt"), 2, None).unwrap();
-        assert_eq!(got.bytes, b"cde");
+        assert_eq!(got.bytes_base64, "Y2Rl");
         assert!(got.truncated);
         assert_eq!(got.total_bytes, 6);
     }
@@ -358,7 +359,7 @@ mod tests {
         assert!(got.budget_exhausted);
         assert_eq!(got.remaining_paths, 0);
         assert_eq!(got.items.len(), 2);
-        assert_eq!(got.items[1].result.as_ref().unwrap().bytes, b"ef");
+        assert_eq!(got.items[1].result.as_ref().unwrap().bytes_base64, "ZWY=");
     }
 
 }
