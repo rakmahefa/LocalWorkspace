@@ -35,6 +35,10 @@ impl WorkspaceEngine {
 
     pub fn root(&self) -> &Path { &self.root }
 
+    pub fn max_read_bytes(&self) -> u64 { self.max_read_bytes }
+
+    pub fn max_search_file_bytes(&self) -> u64 { self.max_search_file_bytes }
+
     fn resolve(&self, path: Option<&Path>) -> Result<PathBuf> {
         let candidate = match path {
             Some(p) if p.is_absolute() => p.to_path_buf(),
