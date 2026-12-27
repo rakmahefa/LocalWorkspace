@@ -78,6 +78,8 @@ pub struct ReadBatchResult {
     pub items: Vec<ReadBatchItem>,
     pub total_returned_bytes: u64,
     pub budget_bytes: u64,
+    pub effective_budget_bytes: u64,
+    pub budget_limited: bool,
     pub budget_exhausted: bool,
     pub remaining_paths: usize,
 }
