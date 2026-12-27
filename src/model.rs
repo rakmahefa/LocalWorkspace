@@ -45,3 +45,39 @@ pub struct SearchResult {
     pub oversized_files: u64,
     pub matches_truncated: bool,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LineRecord {
+    pub line_number: u64,
+    pub byte_offset: u64,
+    pub bytes: Vec<u8>,
+    pub text: Option<String>,
+    pub utf8_error_offset: Option<usize>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LineReadResult {
+    pub path: PathBuf,
+    pub total_bytes: u64,
+    pub total_lines: u64,
+    pub lines: Vec<LineRecord>,
+    pub next_line: Option<u64>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReadBatchItem {
+    pub requested_path: PathBuf,
+    pub result: Option<ReadResult>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReadBatchResult {
+    pub items: Vec<ReadBatchItem>,
+    pub total_returned_bytes: u64,
+    pub budget_bytes: u64,
+    pub budget_exhausted: bool,
+    pub remaining_paths: usize,
+}
