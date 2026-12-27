@@ -25,7 +25,7 @@ pub struct ReadResult {
     pub total_bytes: u64,
     pub returned_bytes: usize,
     pub truncated: bool,
-    pub bytes: Vec<u8>,
+    pub bytes_base64: String,
     pub text: Option<String>,
     pub utf8_error_offset: Option<usize>,
 }
