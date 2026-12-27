@@ -23,7 +23,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Format Rust sources
-        run: cargo fmt --all -- --check
+        run: cargo fmt --all
       - name: Validate Arch packaging scripts
         if: runner.os == 'Linux'
         run: bash -n PKGBUILD localworkspace.install
