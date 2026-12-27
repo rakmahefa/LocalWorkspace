@@ -104,6 +104,24 @@ pub struct ReadMultipleArgs {
     pub budget_bytes: u64,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SmartContextArgs {
+    /// Literal text or identifier to find (not a regular expression).
+    pub query: String,
+    /// Optional file or directory relative to the workspace root.
+    pub path: Option<String>,
+    /// Match whole identifiers using word boundaries.
+    pub whole_word: bool,
+    /// Enable case-insensitive matching.
+    pub case_insensitive: bool,
+    /// Lines of context on each side of a match (capped at 10).
+    pub context_lines: usize,
+    /// Maximum total source bytes in returned excerpts.
+    pub budget_bytes: u64,
+    /// Maximum number of excerpts.
+    pub max_excerpts: usize,
+}
+
 #[tool_router(server_handler)]
 impl LocalWorkspaceServer {
     #[tool(description = "Describe the configured workspace root and active read limits.")]
@@ -120,7 +138,7 @@ impl LocalWorkspaceServer {
                 "max_list_entries": 20_000,
                 "max_search_matches": 5_000
             },
-            "capabilities": ["list_files", "read_bytes", "search_text"],
+            "capabilities": ["list_files", "read_bytes", "read_lines", "read_multiple_files", "search_text", "smart_context"],
             "read_semantics": {
                 "bytes_are_authoritative": true,
                 "utf8_decoding": "optional_and_lossless",
@@ -202,6 +220,22 @@ impl LocalWorkspaceServer {
         }
     }
 
+    #[tool(description = "Find literal text or whole identifiers and return nearby lines under a shared byte budget. Matches are lexical, not semantic references.")]
+    async fn smart_context(
+        &self,
+        Parameters(args): Parameters<SmartContextArgs>,
+    ) -> CallToolResult {
+        let engine = Arc::clone(&self.engine);
+        let path = args.path.map(PathBuf::from);
+        match tokio::task::spawn_blocking(move || {
+            engine.smart_context(&args.query, path.as_deref(), args.whole_word,
+                args.case_insensitive, args.context_lines, args.budget_bytes, args.max_excerpts)
+        }).await {
+            Ok(Ok(result)) => structured(result),
+            Ok(Err(error)) => tool_error(error),
+            Err(error) => tool_error(error),
+        }
+    }
 }
 
 async fn require_bearer(

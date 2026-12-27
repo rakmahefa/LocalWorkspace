@@ -28,6 +28,7 @@ The server supports MCP stdio and authenticated Streamable HTTP transports. The 
 - `read_lines`: one-based line windows with a byte budget and per-line UTF-8 status.
 - `read_multiple_files`: multiple files under a shared byte budget; per-file errors remain visible.
 - `search_text`: regex matches and counts for scanned, non-UTF-8 and oversized files.
+- `smart_context`: literal or whole-identifier search with bounded surrounding lines and a shared byte budget. Results are lexical, not a semantic symbol graph; overlapping excerpts are merged. No persistent index is created.
 
 ## Build and run
 
@@ -56,7 +57,7 @@ Use `--max-read-bytes N` to adjust the per-read limit (default: 262144 bytes).
 ## Roadmap
 
 1. Core read engine: byte-accurate reads, bounded line windows, batch reads and regex search.
-2. Smart context: symbol/reference discovery and query-oriented context assembly.
+2. Smart context: lexical identifier/reference discovery and query-oriented context assembly.
 3. MCP transports: stdio and authenticated Streamable HTTP.
 4. Runtime hardening: multi-root configuration, authentication, audit events and read-only mode.
 5. CI and packaging: Linux, Windows and macOS builds plus reproducible release artifacts.

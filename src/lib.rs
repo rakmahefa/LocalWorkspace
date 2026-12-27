@@ -1,4 +1,5 @@
 //! LocalWorkspace's lossless file discovery and reading engine.
+pub mod context;
 pub mod engine;
 pub mod error;
 pub mod model;
