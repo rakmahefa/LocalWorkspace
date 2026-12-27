@@ -1,6 +1,6 @@
 use regex::Regex;
 use std::{
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
     process::{Child, Command, Stdio},
     sync::mpsc::{self, RecvTimeoutError},
     thread,
@@ -53,22 +53,8 @@ impl CloudflareQuickTunnel {
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
         let (tx, rx) = mpsc::channel::<Result<String, std::io::Error>>();
-        for stream in [stdout, stderr] {
-            let tx = tx.clone();
-            thread::spawn(move || {
-                for line in BufReader::new(stream).lines() {
-                    match line {
-                        Ok(line) => {
-                            if tx.send(Ok(line)).is_err() { break; }
-                        }
-                        Err(error) => {
-                            let _ = tx.send(Err(error));
-                            break;
-                        }
-                    }
-                }
-            });
-        }
+        spawn_output_reader(stdout, tx.clone());
+        spawn_output_reader(stderr, tx.clone());
         drop(tx);
 
         let deadline = Instant::now() + timeout;
@@ -108,7 +94,9 @@ impl CloudflareQuickTunnel {
     }
 
     /// The public HTTPS URL assigned to this Quick Tunnel.
-    pub fn public_url(&self) -> &str { &self.public_url }
+    pub fn public_url(&self) -> &str {
+        &self.public_url
+    }
 
     /// Stops cloudflared. Dropping the handle also stops it.
     pub fn stop(&mut self) -> std::io::Result<()> {
@@ -124,7 +112,30 @@ impl CloudflareQuickTunnel {
 }
 
 impl Drop for CloudflareQuickTunnel {
-    fn drop(&mut self) { let _ = self.stop(); }
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+fn spawn_output_reader<R>(stream: R, tx: mpsc::Sender<Result<String, std::io::Error>>)
+where
+    R: Read + Send + 'static,
+{
+    thread::spawn(move || {
+        for line in BufReader::new(stream).lines() {
+            match line {
+                Ok(line) => {
+                    if tx.send(Ok(line)).is_err() {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    let _ = tx.send(Err(error));
+                    break;
+                }
+            }
+        }
+    });
 }
 
 fn valid_origin(origin: &str) -> bool {
@@ -138,7 +149,7 @@ fn valid_origin(origin: &str) -> bool {
 }
 
 fn find_quick_tunnel_url(line: &str) -> Option<String> {
-    let pattern = Regex::new(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com").ok()?;
+    let pattern = Regex::new(r"https://[a-zA-Z0-9-]+\\.trycloudflare\\.com").ok()?;
     pattern.find(line).map(|found| found.as_str().to_owned())
 }
 
