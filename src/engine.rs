@@ -99,7 +99,7 @@ impl WorkspaceEngine {
         Ok(ReadResult {
             path: file_path.strip_prefix(&self.root).unwrap_or(&file_path).to_path_buf(),
             offset_bytes, total_bytes, returned_bytes: bytes.len(),
-            truncated: offset_bytes + bytes.len() as u64 < total_bytes,
+            truncated: offset_bytes + (bytes.len() as u64) < total_bytes,
             bytes, text, utf8_error_offset,
         })
     }
@@ -117,8 +117,8 @@ impl WorkspaceEngine {
         for item in walker {
             let item = item.map_err(|e| std::io::Error::other(e.to_string()))?;
             let p = item.path();
-            if !p.is_file() { continue; }
-            let metadata = std::fs::metadata(p)?;
+            let metadata = std::fs::symlink_metadata(p)?;
+            if metadata.file_type().is_symlink() || !metadata.is_file() { continue; }
             if metadata.len() > self.max_search_file_bytes { continue; }
             let bytes = std::fs::read(p)?;
             result.files_scanned += 1;
