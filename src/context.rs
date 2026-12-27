@@ -61,15 +61,24 @@ impl WorkspaceEngine {
         for entry in entries.entries {
             if entry.kind != EntryKind::File { continue; }
             let size = entry.size_bytes.unwrap_or(0);
-            // read_bytes is capped by max_read_bytes; never search a partial file.
-            if size > self.max_read_bytes() {
+            if size > self.max_search_file_bytes() {
                 result.skipped_oversized += 1;
                 continue;
             }
-            let read = self.read_bytes(&entry.path, 0, None)?;
+            // Search files up to the search limit, independently of the output budget.
+            use std::io::Read as _;
+            let file = std::fs::File::open(self.resolve(Some(&entry.path))?)?;
+            let mut bytes = Vec::new();
+            file.take(self.max_search_file_bytes() + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > self.max_search_file_bytes() {
+                result.skipped_oversized += 1;
+                continue;
+            }
             result.files_scanned += 1;
-            let Some(text) = read.text else { result.skipped_non_utf8 += 1; continue; };
-            if read.truncated { result.truncated = true; continue; }
+            let text = match std::str::from_utf8(&bytes) {
+                Ok(text) => text,
+                Err(_) => { result.skipped_non_utf8 += 1; continue; }
+            };
             let lines: Vec<&str> = text.split_inclusive('\n').collect();
             let mut ranges: Vec<(usize, usize, usize)> = Vec::new();
             for (i, line) in lines.iter().enumerate() {
@@ -137,6 +146,17 @@ mod tests {
         assert_eq!(got.excerpts[0].start_line, 2);
         assert!(got.truncated);
         assert_eq!(got.returned_bytes, 4);
+    }
+
+    #[test]
+    fn searches_beyond_single_read_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("large.txt"), "padding\n".repeat(100) + "needle\n").unwrap();
+        let engine = WorkspaceEngine::new(dir.path(), 16).unwrap();
+        let got = engine.smart_context("needle", None, true, false, 0, 100, 10).unwrap();
+        assert_eq!(got.excerpts[0].start_line, 101);
+        assert_eq!(got.excerpts[0].text, "needle\n");
+        assert_eq!(got.skipped_oversized, 0);
     }
 
     #[test]
