@@ -128,6 +128,8 @@ impl LocalWorkspaceServer {
     fn workspace_info(&self) -> CallToolResult {
         structured(json!({
             "name": "LocalWorkspace",
+            "product": "full_local_workspace",
+            "implementation_stage": "read_only_baseline",
             "root": self.engine.root(),
             "read_only": true,
             "limits": {
@@ -139,6 +141,7 @@ impl LocalWorkspaceServer {
                 "max_search_matches": 5_000
             },
             "capabilities": ["list_files", "read_bytes", "read_lines", "read_multiple_files", "search_text", "smart_context"],
+            "planned_capabilities": ["file_write", "file_edit", "file_patch", "directory_management", "copy_move", "recoverable_delete", "controlled_terminal", "process_management", "git", "resources", "prompts"],
             "read_semantics": {
                 "bytes_are_authoritative": true,
                 "utf8_decoding": "optional_and_lossless",

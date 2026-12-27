@@ -3,21 +3,25 @@
 [![Rust CI](https://github.com/rakmahefa/LocalWorkspace/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rakmahefa/LocalWorkspace/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**LocalWorkspace is a read-only, local-first MCP server that gives AI assistants bounded, structured access to files in an explicitly selected workspace.** It is written in Rust and designed to preserve source bytes, make truncation visible, and keep file access constrained to the configured root.
+**LocalWorkspace is a local-first, MCP-native workspace environment for AI assistants and automation agents.** Its intended role is to let an authorized client inspect and work with the contents and tools of one explicitly configured local workspace—not merely browse files.
 
-## Why LocalWorkspace?
+The project is being developed in phases. The current `0.1.0` implementation is the read-only foundation: it provides bounded file discovery, lossless reads, text search, and ranked context retrieval. File mutation, terminal, process, and Git capabilities are planned work and are **not yet available** in this release.
 
-AI assistants often need source context spread across many files. Dumping entire files or directories into a conversation is wasteful and can lose important details. LocalWorkspace provides focused discovery, exact reads, batch reads, text search, and ranked context excerpts through the [Model Context Protocol (MCP)](https://modelcontextprotocol.io/).
+## Product principles
 
-The server is deliberately read-only: it does not create, edit, rename, or delete workspace files.
+- **A real workspace, not a file viewer.** The target product supports creating, editing, organizing, and removing workspace content, plus controlled development workflows.
+- **Explicit authority.** The configured workspace root is the boundary. Capabilities such as writing, deleting, command execution, and remote Git operations are independently governed.
+- **Safe mutations.** Writes should be atomic; edits should support preconditions; destructive changes should be recoverable by default.
+- **Honest MCP contracts.** Tool discovery and `workspace_info` describe what the running build can actually do. Planned features are never advertised as implemented.
+- **Bounded and inspectable.** File sizes, output, command duration, and operation counts have explicit limits and structured outcomes.
 
-## Capabilities
+## Current implementation (0.1.0)
 
-The MCP server exposes these tools:
+The current MCP server exposes these tools:
 
 | Tool | Purpose |
 | --- | --- |
-| `workspace_info` | Describe the configured root, capabilities, and active limits. |
+| `workspace_info` | Describe the configured root, active capabilities, and limits. |
 | `list_files` | List files and directories with entry type, size, and truncation status. |
 | `read_bytes` | Read an exact byte range; return base64 bytes and UTF-8 text when valid. |
 | `read_lines` | Read a one-based line window with byte offsets and an explicit byte budget. |
@@ -27,26 +31,38 @@ The MCP server exposes these tools:
 
 ### Data and context guarantees
 
-- **Bytes are authoritative.** Reads preserve the original bytes as base64. UTF-8 text is included only when decoding succeeds; invalid UTF-8 is reported rather than silently replaced.
+- **Bytes are authoritative.** Reads preserve original bytes as base64. UTF-8 text is included only when decoding succeeds; invalid UTF-8 is reported rather than silently replaced.
 - **Truncation is explicit.** Results include sizes, offsets, returned byte counts, and truncation/budget indicators where applicable.
 - **Budgets are enforced.** The default per-read limit is 256 KiB. A single read is capped at 4 MiB; batch reads share a 4 MiB budget and accept at most 64 paths. Directory listings and search results are also bounded.
-- **Search is transparent.** Regex search reports scanned, non-UTF-8, and oversized files. Smart context uses deterministic lexical relevance signals (including path/name relevance, match density, frequency, and case) rather than pretending to resolve semantic references.
-- **No persistent index is required.** The initial engine traverses the workspace on demand; it does not require a database, vector store, or background indexing service.
+- **Search is transparent.** Regex search reports scanned, non-UTF-8, and oversized files. Smart context uses deterministic lexical relevance signals, not semantic code intelligence.
+- **No persistent index is required.** The engine traverses the workspace on demand.
+
+## Target capabilities
+
+These are the intended capabilities, not claims about the current release:
+
+1. **Files and directories:** inspect metadata, create and write files, edit exact ranges or matching text, apply patches, create directories, copy, move, rename, and delete.
+2. **Reliable changes:** atomic replacement, optional expected hashes/preconditions, conflict detection, recoverable deletion, and structured operation results.
+3. **Workspace transactions:** prevalidate multi-path operations, report partial outcomes, and support undo/restore where feasible.
+4. **Controlled development environment:** run explicitly governed commands, manage long-running processes, and bound duration and output.
+5. **Git workflows:** inspect status/diff/log/branches and perform local or remote operations under separate permissions and confirmation for sensitive actions.
+6. **Complete MCP surface:** tools plus useful resources and prompts, discoverable capabilities, structured errors, and clear handling of long-running operations.
+
+See [ROADMAP.md](ROADMAP.md) for the staged implementation plan and security requirements.
 
 ## Requirements
 
 - Rust **1.88+** to build from source.
-- Linux or Windows for the currently tested CI targets.
+- Linux and Windows are the currently tested CI targets.
 - An existing directory to use as the workspace root.
 - For the optional Cloudflare Quick Tunnel module only: the external `cloudflared` executable on `PATH`.
 
 ## Build and run
 
-Clone the repository and build:
-
 ```sh
 git clone https://github.com/rakmahefa/LocalWorkspace.git
 cd LocalWorkspace
+cargo fmt --all -- --check
 cargo test --all-targets
 cargo build --release
 ```
@@ -77,7 +93,7 @@ export LOCALWORKSPACE_TOKEN="$(openssl rand -hex 32)"
 - Default bind: `127.0.0.1:8765`. Keep the loopback default unless remote access is intentional.
 - Optional `--max-read-bytes N` changes the configured per-read limit (default `262144` bytes; hard-capped by the engine at 4 MiB).
 
-**Security:** HTTP mode rejects missing or incorrect bearer tokens and compares token bytes in constant time. Do not expose the service directly to an untrusted network. If remote access is required, use a trusted HTTPS ingress and retain application-level bearer authentication. A tunnel does not replace authentication.
+**Security:** HTTP mode rejects missing or incorrect bearer tokens and compares token bytes in constant time. Do not expose the service directly to an untrusted network. A tunnel does not replace application authentication.
 
 ## Optional Cloudflare Quick Tunnel module
 
@@ -92,7 +108,6 @@ let tunnel = CloudflareQuickTunnel::start(
     Duration::from_secs(30),
 )?;
 println!("Temporary public URL: {}", tunnel.public_url());
-// The child process is stopped when the handle is dropped.
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -114,7 +129,7 @@ See [the tunnel module notes](src/tunnel/README.md) for details.
 
 ## Development and CI
 
-Run the same core checks locally:
+Run the core checks locally:
 
 ```sh
 cargo fmt --all -- --check
@@ -122,7 +137,7 @@ cargo check --all-targets
 cargo test --all-targets
 ```
 
-GitHub Actions validates formatting, checks and tests on Linux and Windows, and checks the minimum supported Rust version. Release builds are produced for Linux x86_64 and Windows x86_64. Successful workflow artifacts are retained for 30 days. Pushing a version tag such as `v0.1.0` triggers a GitHub Release with the binaries and SHA-256 checksums.
+GitHub Actions validates formatting, checks and tests on Linux and Windows, and checks the minimum supported Rust version. Release builds are produced for Linux x86_64 and Windows x86_64. Successful workflow artifacts are retained for 30 days. Pushing a version tag such as `v0.1.0` triggers a GitHub Release with binaries and SHA-256 checksums.
 
 macOS is not currently a CI target.
 
@@ -141,22 +156,22 @@ Update `pkgver` in `PKGBUILD` when packaging a newer release. The package instal
 ```text
 src/
   context.rs          Ranked, bounded context retrieval
-  engine.rs           Workspace traversal, reads, and search
+  engine.rs           Current workspace traversal, reads, and search
   error.rs            Engine errors
   mcp.rs              MCP tools and authenticated HTTP transport
   model.rs            Structured result types
-  tunnel/
-    cloudflare.rs     Independent Cloudflare Quick Tunnel process wrapper
+  tunnel/             Independent Cloudflare Quick Tunnel module
 src/main.rs           CLI entry point
+ROADMAP.md             Product scope, phases, and security invariants
 ```
 
-## Current scope and limitations
+## Current limitations
 
-- Access is read-only; there are no file mutation tools.
+- The current release is a read-only baseline; mutation tools are not implemented yet.
+- The configured root is canonicalized, and traversal does not follow symlinks. A stronger race-resistant path layer is a prerequisite for safe mutations.
 - Smart context is lexical and deterministic, not a semantic code graph or vector search.
 - The Cloudflare module wraps the separately installed `cloudflared` executable; it does not embed the binary, configure an account, or start the MCP server.
-- The project currently validates Linux and Windows in CI; macOS support is not claimed.
-- The legacy Python implementation is not part of this Rust project.
+- CI currently validates Linux and Windows; macOS support is not claimed.
 
 ## License
 
