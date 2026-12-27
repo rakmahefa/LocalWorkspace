@@ -2,6 +2,7 @@
 pub mod engine;
 pub mod error;
 pub mod model;
+pub mod mcp;
 
 pub use engine::WorkspaceEngine;
 pub use error::{EngineError, Result};
