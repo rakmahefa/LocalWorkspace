@@ -24,6 +24,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Format Rust sources
         run: cargo fmt --all -- --check
+      - name: Validate Arch packaging scripts
+        if: runner.os == 'Linux'
+        run: bash -n PKGBUILD localworkspace.install
       - name: Check
         run: cargo check --all-targets
       - name: Test

@@ -6,14 +6,14 @@ pkgdesc="Fast, lossless local workspace engine for AI assistants"
 arch=('x86_64' 'aarch64')
 url="https://github.com/rakmahefa/LocalWorkspace"
 license=('MIT')
-depends=('gcc-libs')
+depends=('glibc' 'gcc-libs')
 makedepends=('rust')
 install=localworkspace.install
 source=("${url}/archive/refs/tags/v${pkgver}.tar.gz")
 sha256sums=('SKIP')
 
 build() {
-    cd "$srcdir/LocalWorkspace-$pkgver"
+    cd "$srcdir"/LocalWorkspace-*
     cargo build --release
 }
 
