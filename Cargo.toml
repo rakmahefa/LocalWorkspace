@@ -16,6 +16,7 @@ name = "localworkspace"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.22"
 ignore = "0.4"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
