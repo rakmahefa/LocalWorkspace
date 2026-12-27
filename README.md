@@ -28,7 +28,7 @@ The server supports MCP stdio and authenticated Streamable HTTP transports. The 
 - `read_lines`: streaming one-based line windows with a byte budget and per-line UTF-8 status. Scans files up to 64 MiB to report total lines; oversized lines are returned as bounded prefixes with a truncation flag.
 - `read_multiple_files`: multiple files under a shared byte budget; per-file errors remain visible.
 - `search_text`: regex matches and counts for scanned, non-UTF-8 and oversized files.
-- `smart_context`: literal or whole-identifier search with bounded surrounding lines and a shared byte budget. Results are lexical, not a semantic symbol graph; overlapping excerpts are merged. A file or directory can be selected; when the budget is tight, the first matching line in each merged excerpt takes priority. No persistent index is created.
+- `smart_context`: literal or whole-identifier search with bounded surrounding lines and a shared byte budget. Results are ranked deterministically using filename/path relevance, source-file type, match density, occurrence count and exact-case matches. Each excerpt reports its score and match statistics. Overlapping windows are merged; when the budget is tight, the matching line is retained before surrounding context. Candidate memory and output are bounded; no persistent index is created. Results remain lexical, not a semantic symbol graph.
 
 ## Build and run
 
@@ -57,11 +57,11 @@ Use `--max-read-bytes N` to adjust the per-read limit (default: 262144 bytes).
 ## Roadmap
 
 1. Core read engine: byte-accurate reads, bounded line windows, batch reads and regex search.
-2. Smart context: lexical identifier/reference discovery and query-oriented context assembly.
+2. Smart context: bounded lexical search, deterministic relevance ranking and query-oriented context assembly.
 3. MCP transports: stdio and authenticated Streamable HTTP.
 4. Runtime hardening: multi-root configuration, authentication, audit events and read-only mode.
 5. CI and packaging: Linux, Windows and macOS builds plus reproducible release artifacts.
 
-The initial search strategy uses local traversal and regular expressions. An index/cache will be
+The initial search strategy uses local traversal and regular expressions, with deterministic lexical ranking. An index/cache will be
 considered only after benchmarks demonstrate a measurable benefit; it must be bounded,
 disposable and rebuildable.

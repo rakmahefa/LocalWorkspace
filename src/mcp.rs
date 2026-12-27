@@ -220,7 +220,7 @@ impl LocalWorkspaceServer {
         }
     }
 
-    #[tool(description = "Find literal text or whole identifiers and return nearby lines under a shared byte budget. Matches are lexical, not semantic references.")]
+    #[tool(description = "Find literal text or whole identifiers and return bounded nearby lines ranked by filename relevance, match density, frequency and exact-case matches. Each excerpt reports its relevance score and match statistics; results are lexical, not semantic references.")]
     async fn smart_context(
         &self,
         Parameters(args): Parameters<SmartContextArgs>,
