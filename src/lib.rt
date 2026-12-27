@@ -1,0 +1,9 @@
+//! LocalWorkspace domain library.
+#![dialect(Rust)]
+
+#[path = "domain/bytes.rt"]
+pub mod bytes;
+#[path = "domain/events.rt"]
+pub mod events;
+#[path = "domain/json.rt"]
+pub mod json;

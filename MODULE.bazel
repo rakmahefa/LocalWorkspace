@@ -1,0 +1,5 @@
+module(name = "localworkspace", version = "0.1.0")
+
+# Provide the local upstream Rattle checkout at build time:
+# bazel build --override_module=rattle=/absolute/path/to/rattle/rattle //:domain
+bazel_dep(name = "rattle")

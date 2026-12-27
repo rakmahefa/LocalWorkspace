@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "domain",
+    root = "src/lib.rt",
+    srcs = [
+        "src/lib.rt",
+        "src/domain/bytes.rt",
+        "src/domain/events.rt",
+        "src/domain/json.rt",
+    ],
+    deps = ["@rattle//library/std"],
+)
