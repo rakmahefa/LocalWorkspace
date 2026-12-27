@@ -10,7 +10,7 @@ under [old_reference/](old_reference/) as migration reference and is not part of
 ## Design principles
 
 - **Lossless reads:** raw bytes are authoritative. UTF-8 decoding is optional; invalid byte
-  sequences are reported with their offset and never silently replaced.
+  sequences are reported with their offset and never silently replaced. Binary payloads are represented as base64 inside the structured result.
 - **Explicit limits:** reads report byte offsets, total size, returned size and truncation.
 - **Structured results:** tools return typed JSON objects, not ad-hoc text dumps.
 - **Workspace confinement:** paths are canonicalized and checked against the configured root.
