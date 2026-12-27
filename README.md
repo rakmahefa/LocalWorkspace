@@ -1,37 +1,54 @@
 # LocalWorkspace
 
-LocalWorkspace is a local workspace service for AI assistants. It exposes explicitly authorized folders through structured tools, while keeping file access on the user's machine.
+LocalWorkspace is a local workspace service for AI assistants. It exposes explicitly
+authorized folders through structured MCP tools while keeping file access on the user's
+machine.
 
-The repository is being rebuilt in Rust. The previous Python implementation is preserved under [old_reference/](old_reference/) for migration reference; it is not part of the new build.
+The repository is being rebuilt in Rust. The previous Python implementation is preserved
+under [old_reference/](old_reference/) as migration reference and is not part of the new build.
 
 ## Design principles
 
-- **Lossless reads:** bytes are the source of truth. UTF-8 decoding is optional and invalid sequences are reported with their byte offset; bytes are never silently replaced.
-- **Explicit limits:** every bounded read reports its offset, total size, returned size and whether more bytes remain.
-- **Structured results:** file entries, reads, matches and errors are typed data, not ad-hoc terminal strings.
-- **Workspace confinement:** paths are canonicalized and checked against configured roots.
-- **Efficient discovery:** traversal respects ignore rules and does not follow directory symlinks by default.
+- **Lossless reads:** raw bytes are authoritative. UTF-8 decoding is optional; invalid byte
+  sequences are reported with their offset and never silently replaced.
+- **Explicit limits:** reads report byte offsets, total size, returned size and truncation.
+- **Structured results:** tools return typed JSON objects, not ad-hoc text dumps.
+- **Workspace confinement:** paths are canonicalized and checked against the configured root.
+- **Bounded memory:** reads have byte budgets; search skips and reports files outside its size
+  limit; multi-file reads share a total budget.
 - **Small footprint:** no database or vector store is required for the initial engine.
 
-## Current development status
+## MCP tools
 
-The Rust core now provides bounded byte-range reads, optional UTF-8 decoding, file discovery honoring ignore rules, regex search with explicit counts for non-UTF-8 and oversized files, path confinement and structured results. An MCP stdio server exposes `workspace_info`, `list_files`, `read_bytes` and `search_text`.
+The current stdio server exposes:
 
-## Build and test
+- `workspace_info`: configured root and read semantics.
+- `list_files`: file entries with type, size and explicit truncation status.
+- `read_bytes`: exact byte ranges with optional UTF-8 text and decode-error offsets.
+- `read_lines`: one-based line windows with a byte budget and per-line UTF-8 status.
+- `read_multiple_files`: multiple files under a shared byte budget; per-file errors remain visible.
+- `search_text`: regex matches and counts for scanned, non-UTF-8 and oversized files.
 
-Requires a stable Rust toolchain (Rust 1.85 or newer).
+## Build and run
+
+Requires Rust 1.88 or newer.
 
 ```sh
 cargo test
 cargo run -- --root /path/to/workspace
 ```
 
-## Planned architecture
+The process communicates over MCP stdio. Standard output is reserved for protocol messages.
+Use `--max-read-bytes N` to adjust the per-read limit (default: 262144 bytes).
 
-1. Core engine: safe discovery, byte-accurate reads, search and structured errors.
-2. Smart context: line/range reads, multi-file reads, symbol/reference discovery and bounded context assembly.
-3. MCP interface: structured tool schemas over stdio and Streamable HTTP.
-4. Runtime hardening: configuration, authentication, audit events and read-only mode.
-5. CI and packaging: Linux, Windows and macOS builds, reproducible release artifacts.
+## Roadmap
 
-The initial search strategy is local traversal plus regex. An index/cache may be introduced only after benchmarks demonstrate a benefit; it must remain bounded, disposable and rebuildable.
+1. Core read engine: byte-accurate reads, bounded line windows, batch reads and regex search.
+2. Smart context: symbol/reference discovery and query-oriented context assembly.
+3. MCP transports: stdio first, then Streamable HTTP.
+4. Runtime hardening: multi-root configuration, authentication, audit events and read-only mode.
+5. CI and packaging: Linux, Windows and macOS builds plus reproducible release artifacts.
+
+The initial search strategy uses local traversal and regular expressions. An index/cache will be
+considered only after benchmarks demonstrate a measurable benefit; it must be bounded,
+disposable and rebuildable.
