@@ -20,7 +20,7 @@ under [old_reference/](old_reference/) as migration reference and is not part of
 
 ## MCP tools
 
-The current stdio server exposes:
+The server supports MCP stdio and authenticated Streamable HTTP transports. The available tools are:
 
 - `workspace_info`: configured root and read semantics.
 - `list_files`: file entries with type, size and explicit truncation status.
@@ -35,17 +35,29 @@ Requires Rust 1.88 or newer.
 
 ```sh
 cargo test
-cargo run -- --root /path/to/workspace
+# Local child-process transport (stdout is reserved for MCP)
+cargo run -- --transport stdio --root /path/to/workspace
 ```
 
-The process communicates over MCP stdio. Standard output is reserved for protocol messages.
+For a remote MCP client, use Streamable HTTP. Set a random secret of at least 32 bytes in
+`LOCALWORKSPACE_TOKEN`; the token is read only from the environment, never from command-line
+arguments or URL query parameters:
+
+```sh
+export LOCALWORKSPACE_TOKEN="$(openssl rand -hex 32)"
+cargo run -- --transport http --root /path/to/workspace --host 127.0.0.1 --port 8765
+```
+
+The MCP endpoint is `/mcp`; `/health` is an unauthenticated liveness check. HTTP requests to
+`/mcp` require `Authorization: Bearer <token>`. The default bind address is loopback. If you
+expose it through a tunnel, keep the token secret and use HTTPS at the tunnel boundary.
 Use `--max-read-bytes N` to adjust the per-read limit (default: 262144 bytes).
 
 ## Roadmap
 
 1. Core read engine: byte-accurate reads, bounded line windows, batch reads and regex search.
 2. Smart context: symbol/reference discovery and query-oriented context assembly.
-3. MCP transports: stdio first, then Streamable HTTP.
+3. MCP transports: stdio and authenticated Streamable HTTP.
 4. Runtime hardening: multi-root configuration, authentication, audit events and read-only mode.
 5. CI and packaging: Linux, Windows and macOS builds plus reproducible release artifacts.
 
