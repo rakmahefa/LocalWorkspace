@@ -1,0 +1,133 @@
+use crate::{WorkspaceEngine};
+use rmcp::{
+    handler::server::wrapper::Parameters,
+    model::CallToolResult,
+    schemars::JsonSchema,
+    tool, tool_router,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{path::PathBuf, sync::Arc};
+
+#[derive(Clone)]
+pub struct LocalWorkspaceServer {
+    engine: Arc<WorkspaceEngine>,
+}
+
+impl LocalWorkspaceServer {
+    pub fn new(root: PathBuf, max_read_bytes: u64) -> crate::Result<Self> {
+        Ok(Self {
+            engine: Arc::new(WorkspaceEngine::new(root, max_read_bytes)?),
+        })
+    }
+}
+
+fn structured<T: Serialize>(value: T) -> CallToolResult {
+    match serde_json::to_value(value) {
+        Ok(value) => CallToolResult::structured(value),
+        Err(error) => CallToolResult::structured_error(json!({
+            "error": "serialization_error",
+            "message": error.to_string()
+        })),
+    }
+}
+
+fn tool_error(error: impl std::fmt::Display) -> CallToolResult {
+    CallToolResult::structured_error(json!({
+        "error": "workspace_operation_failed",
+        "message": error.to_string()
+    }))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ListFilesArgs {
+    /// Optional path relative to the configured workspace root.
+    pub path: Option<String>,
+    /// Maximum number of entries to return.
+    pub max_entries: usize,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ReadBytesArgs {
+    /// File path relative to the configured workspace root.
+    pub path: String,
+    /// Zero-based byte offset.
+    pub offset_bytes: u64,
+    /// Requested byte count, capped by the server's configured limit.
+    pub limit_bytes: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SearchTextArgs {
+    /// Regular expression to search for.
+    pub pattern: String,
+    /// Optional file or directory path relative to the workspace root.
+    pub path: Option<String>,
+    /// Enable case-insensitive matching.
+    pub case_insensitive: bool,
+    /// Maximum number of matches to return.
+    pub max_matches: usize,
+}
+
+#[tool_router(server_handler)]
+impl LocalWorkspaceServer {
+    #[tool(description = "Describe the configured workspace root and active read limits.")]
+    fn workspace_info(&self) -> CallToolResult {
+        structured(json!({
+            "name": "LocalWorkspace",
+            "root": self.engine.root(),
+            "read_only": true,
+            "capabilities": ["list_files", "read_bytes", "search_text"],
+            "read_semantics": {
+                "bytes_are_authoritative": true,
+                "utf8_decoding": "optional_and_lossless",
+                "truncation": "always_reported"
+            }
+        }))
+    }
+
+    #[tool(description = "List files and directories. Results include kind, size, and an explicit truncation flag.")]
+    async fn list_files(
+        &self,
+        Parameters(args): Parameters<ListFilesArgs>,
+    ) -> CallToolResult {
+        let engine = Arc::clone(&self.engine);
+        let path = args.path.map(PathBuf::from);
+        match tokio::task::spawn_blocking(move || engine.list_files(path.as_deref(), args.max_entries)).await {
+            Ok(Ok(result)) => structured(result),
+            Ok(Err(error)) => tool_error(error),
+            Err(error) => tool_error(error),
+        }
+    }
+
+    #[tool(description = "Read an exact byte range. Returns raw bytes plus optional UTF-8 text; invalid UTF-8 is never replaced or discarded.")]
+    async fn read_bytes(
+        &self,
+        Parameters(args): Parameters<ReadBytesArgs>,
+    ) -> CallToolResult {
+        let engine = Arc::clone(&self.engine);
+        match tokio::task::spawn_blocking(move || {
+            engine.read_bytes(&PathBuf::from(args.path), args.offset_bytes, args.limit_bytes)
+        }).await {
+            Ok(Ok(result)) => structured(result),
+            Ok(Err(error)) => tool_error(error),
+            Err(error) => tool_error(error),
+        }
+    }
+
+    #[tool(description = "Search UTF-8 text with a regular expression. The structured result reports scanned, non-UTF-8 and oversized files.")]
+    async fn search_text(
+        &self,
+        Parameters(args): Parameters<SearchTextArgs>,
+    ) -> CallToolResult {
+        let engine = Arc::clone(&self.engine);
+        let path = args.path.map(PathBuf::from);
+        match tokio::task::spawn_blocking(move || {
+            engine.search_text(&args.pattern, path.as_deref(), args.case_insensitive, args.max_matches)
+        }).await {
+            Ok(Ok(result)) => structured(result),
+            Ok(Err(error)) => tool_error(error),
+            Err(error) => tool_error(error),
+        }
+    }
+}
