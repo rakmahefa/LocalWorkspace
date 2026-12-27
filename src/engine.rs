@@ -1,6 +1,12 @@
 use crate::{EngineError, FileEntry, EntryKind, ListResult, ReadResult, Result, SearchMatch, SearchResult};
 use ignore::WalkBuilder;
 use regex::Regex;
+const MAX_SINGLE_READ_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_LIST_ENTRIES: usize = 20_000;
+const MAX_SEARCH_MATCHES: usize = 5_000;
+const MAX_BATCH_PATHS: usize = 64;
+const MAX_BATCH_BYTES: u64 = 4 * 1024 * 1024;
+
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
@@ -22,7 +28,7 @@ impl WorkspaceEngine {
         }
         Ok(Self {
             root,
-            max_read_bytes: max_read_bytes.max(1),
+            max_read_bytes: max_read_bytes.clamp(1, MAX_SINGLE_READ_BYTES),
             max_search_file_bytes: 4 * 1024 * 1024,
         })
     }
@@ -49,6 +55,7 @@ impl WorkspaceEngine {
     pub fn list_files(&self, path: Option<&Path>, max_entries: usize) -> Result<ListResult> {
         let start = self.resolve(path)?;
         if !start.is_dir() { return Err(EngineError::NotADirectory(start)); }
+        let max_entries = max_entries.min(MAX_LIST_ENTRIES);
         let mut entries = Vec::new();
         let mut truncated = false;
         let walker = WalkBuilder::new(&start)
@@ -191,11 +198,14 @@ impl WorkspaceEngine {
         budget_bytes: u64,
     ) -> crate::ReadBatchResult {
         let mut items = Vec::new();
-        let mut remaining = budget_bytes;
+        let effective_budget_bytes = budget_bytes.min(MAX_BATCH_BYTES);
+        let budget_limited = budget_bytes > effective_budget_bytes;
+        let mut remaining = effective_budget_bytes;
         let mut total_returned_bytes = 0u64;
         let mut remaining_paths = 0usize;
+        let path_limit = paths.len().min(MAX_BATCH_PATHS);
 
-        for (index, path) in paths.iter().enumerate() {
+        for (index, path) in paths.iter().take(path_limit).enumerate() {
             if remaining == 0 {
                 remaining_paths = paths.len() - index;
                 break;
@@ -219,11 +229,14 @@ impl WorkspaceEngine {
             }
         }
 
+        if remaining_paths == 0 { remaining_paths = paths.len() - path_limit; }
         let last_item_truncated = items.last().and_then(|item| item.result.as_ref()).is_some_and(|read| read.truncated);
         crate::ReadBatchResult {
             items,
             total_returned_bytes,
             budget_bytes,
+            effective_budget_bytes,
+            budget_limited,
             budget_exhausted: remaining == 0 && (remaining_paths > 0 || last_item_truncated),
             remaining_paths,
         }
@@ -232,6 +245,7 @@ impl WorkspaceEngine {
     pub fn search_text(
         &self, pattern: &str, path: Option<&Path>, case_insensitive: bool, max_matches: usize,
     ) -> Result<SearchResult> {
+        let max_matches = max_matches.min(MAX_SEARCH_MATCHES);
         let regex = Regex::new(&if case_insensitive { format!("(?i){pattern}") } else { pattern.to_owned() })
             .map_err(|e| EngineError::InvalidPattern(e.to_string()))?;
         let start = self.resolve(path)?;
