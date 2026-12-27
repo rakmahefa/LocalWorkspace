@@ -34,3 +34,56 @@ pub fn page<'a>(input: &'a [u8], offset: usize, limit: usize) -> PageResult<'a> 
     };
     PageResult::Page(BytePage { bytes, offset, total_bytes: total, next_offset })
 }
+
+#[test]
+fn pages_reassemble_exact_bytes() {
+    let input = b"{\"a\":1}\n\0\xff";
+    let mut offset = 0;
+    let mut i = 0;
+    loop {
+        match page(input, offset, 3) {
+            PageResult::Page(p) => {
+                assert!(p.offset == offset);
+                assert!(p.total_bytes == input.len());
+                let mut j = 0;
+                while j < p.bytes.len() {
+                    assert!(p.bytes[j] == input[i]);
+                    j += 1;
+                    i += 1;
+                }
+                match p.next_offset {
+                    Some(next) => {
+                        assert!(next > offset);
+                        offset = next;
+                    }
+                    None => break,
+                }
+            }
+            _ => panic!("unexpected page error"),
+        }
+    }
+    assert!(i == input.len());
+}
+
+#[test]
+fn empty_and_invalid_offsets() {
+    match page(b"", 0, 1) {
+        PageResult::Page(p) => {
+            assert!(p.bytes.len() == 0);
+            assert!(p.next_offset.is_none());
+        }
+        _ => panic!("expected empty final page"),
+    }
+    match page(b"abc", 4, 1) {
+        PageResult::InvalidOffset => (),
+        _ => panic!("expected invalid offset"),
+    }
+    match page(b"abc", 0, 0) {
+        PageResult::ZeroLimit => (),
+        _ => panic!("expected zero limit"),
+    }
+    match page(b"abc", 3, 1) {
+        PageResult::Page(p) => assert!(p.bytes.len() == 0 && p.next_offset.is_none()),
+        _ => panic!("expected final page"),
+    }
+}
