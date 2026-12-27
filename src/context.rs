@@ -1,4 +1,4 @@
-use crate::{EngineError, EntryKind, Result, WorkspaceEngine};
+use crate::{EngineError, EntryKind, FileEntry, ListResult, Result, WorkspaceEngine};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -44,7 +44,19 @@ impl WorkspaceEngine {
             files_scanned: 0, skipped_non_utf8: 0, skipped_oversized: 0, truncated: false,
         };
         // list_files handles ignore rules and workspace confinement.
-        let entries = self.list_files(path, 20_000)?;
+        let resolved = self.resolve(path)?;
+        let entries = if resolved.is_file() {
+            ListResult {
+                entries: vec![FileEntry {
+                    path: resolved.strip_prefix(self.root()).unwrap_or(&resolved).to_path_buf(),
+                    kind: EntryKind::File,
+                    size_bytes: Some(std::fs::metadata(&resolved)?.len()),
+                }],
+                truncated: false,
+            }
+        } else {
+            self.list_files(path, 20_000)?
+        };
         result.truncated = entries.truncated;
         for entry in entries.entries {
             if entry.kind != EntryKind::File { continue; }
@@ -59,7 +71,7 @@ impl WorkspaceEngine {
             let Some(text) = read.text else { result.skipped_non_utf8 += 1; continue; };
             if read.truncated { result.truncated = true; continue; }
             let lines: Vec<&str> = text.split_inclusive('\n').collect();
-            let mut ranges: Vec<(usize, usize)> = Vec::new();
+            let mut ranges: Vec<(usize, usize, usize)> = Vec::new();
             for (i, line) in lines.iter().enumerate() {
                 if !regex.is_match(line) { continue; }
                 let start = i.saturating_sub(radius);
@@ -67,30 +79,43 @@ impl WorkspaceEngine {
                 if let Some(last) = ranges.last_mut() {
                     if start <= last.1 { last.1 = last.1.max(end); continue; }
                 }
-                ranges.push((start, end));
+                ranges.push((start, end, i));
             }
-            for (start, end) in ranges {
+            for (start, end, anchor) in ranges {
                 if result.excerpts.len() >= limit {
                     result.truncated = true;
                     return Ok(result);
                 }
-                let mut excerpt = String::new();
-                let mut last = start;
-                for line in &lines[start..end] {
-                    if result.returned_bytes + line.len() as u64 > budget {
-                        result.truncated = true;
-                        break;
+                let remaining = budget - result.returned_bytes;
+                let full_bytes: usize = lines[start..end].iter().map(|line| line.len()).sum();
+                let (mut first, mut last) = (start, end);
+                if full_bytes as u64 > remaining {
+                    result.truncated = true;
+                    // Keep the matching line before spending bytes on surrounding lines.
+                    if lines[anchor].len() as u64 > remaining { continue; }
+                    first = anchor;
+                    last = anchor + 1;
+                    let mut used = lines[anchor].len() as u64;
+                    loop {
+                        let mut expanded = false;
+                        if first > start && used + lines[first - 1].len() as u64 <= remaining {
+                            first -= 1;
+                            used += lines[first].len() as u64;
+                            expanded = true;
+                        }
+                        if last < end && used + lines[last].len() as u64 <= remaining {
+                            used += lines[last].len() as u64;
+                            last += 1;
+                            expanded = true;
+                        }
+                        if !expanded { break; }
                     }
-                    excerpt.push_str(line);
-                    result.returned_bytes += line.len() as u64;
-                    last += 1;
                 }
-                if last > start {
-                    result.excerpts.push(ContextExcerpt {
-                        path: entry.path.clone(), start_line: start + 1, end_line: last, text: excerpt,
-                    });
-                }
-                if last < end { return Ok(result); }
+                let text: String = lines[first..last].concat();
+                result.returned_bytes += text.len() as u64;
+                result.excerpts.push(ContextExcerpt {
+                    path: entry.path.clone(), start_line: first + 1, end_line: last, text,
+                });
             }
         }
         Ok(result)
@@ -100,6 +125,20 @@ impl WorkspaceEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn file_scope_and_match_first_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "long preceding line\nfoo\nend\n").unwrap();
+        std::fs::write(dir.path().join("b.txt"), "foo\n").unwrap();
+        let engine = WorkspaceEngine::new(dir.path(), 1024).unwrap();
+        let got = engine.smart_context("foo", Some(Path::new("a.txt")), true, false, 1, 4, 10).unwrap();
+        assert_eq!(got.excerpts.len(), 1);
+        assert_eq!(got.excerpts[0].text, "foo\n");
+        assert_eq!(got.excerpts[0].start_line, 2);
+        assert!(got.truncated);
+        assert_eq!(got.returned_bytes, 4);
+    }
+
     #[test]
     fn merges_windows_and_respects_budget() {
         let dir = tempfile::tempdir().unwrap();
@@ -111,6 +150,6 @@ mod tests {
         assert_eq!(got.excerpts[0].end_line, 5);
         let small = engine.smart_context("foo", None, true, false, 1, 2, 10).unwrap();
         assert!(small.truncated);
-        assert_eq!(small.returned_bytes, 2);
+        assert_eq!(small.returned_bytes, 0);
     }
 }
