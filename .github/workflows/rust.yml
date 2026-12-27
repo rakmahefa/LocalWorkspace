@@ -23,5 +23,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Validate Rust formatting
         run: cargo fmt --all
+      - name: Check
+        run: cargo check --all-targets
       - name: Test
         run: cargo test --all-targets
