@@ -15,7 +15,7 @@ The repository is being rebuilt in Rust. The previous Python implementation is p
 
 ## Current development status
 
-The first Rust increment provides a library engine with bounded byte-range reads, optional UTF-8 decoding, file discovery honoring ignore rules, regex search with explicit counts for non-UTF-8 files, path confinement and unit tests. The executable and MCP transport are being added in subsequent increments.
+The Rust core now provides bounded byte-range reads, optional UTF-8 decoding, file discovery honoring ignore rules, regex search with explicit counts for non-UTF-8 and oversized files, path confinement and structured results. An MCP stdio server exposes `workspace_info`, `list_files`, `read_bytes` and `search_text`.
 
 ## Build and test
 
@@ -23,7 +23,7 @@ Requires a stable Rust toolchain (Rust 1.85 or newer).
 
 ```sh
 cargo test
-cargo run
+cargo run -- --root /path/to/workspace
 ```
 
 ## Planned architecture
