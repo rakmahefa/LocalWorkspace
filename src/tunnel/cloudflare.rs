@@ -149,7 +149,7 @@ fn valid_origin(origin: &str) -> bool {
 }
 
 fn find_quick_tunnel_url(line: &str) -> Option<String> {
-    let pattern = Regex::new(r"https://[a-zA-Z0-9-]+\\.trycloudflare\\.com").ok()?;
+    let pattern = Regex::new(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com").ok()?;
     pattern.find(line).map(|found| found.as_str().to_owned())
 }
 
